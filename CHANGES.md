@@ -24,6 +24,7 @@ When Jericho says **“Next change”**, read this file, take the first unfinish
 - [x] Harden the mobile bottom nav's fixed positioning (GPU compositing hint) so it stays docked at the bottom on the longest page in the app, High Theft Items.
 - [x] Collapse the mobile "More" tab into a direct "Settings" tab, since Settings was its only destination.
 - [x] Add "+ Near Code" and "+ Theft" quick-action buttons next to "+ Log gap" on Today.
+- [x] Add a business-card photo option to Add/Edit Supplier. The card is read on the device with the bundled OCR, and the company name, rep's first and last name and phone number are filled in (mobile preferred; fax, ABN and address numbers ignored). Every field stays editable; a field the card did not give is left as it was. Checked end to end in a browser against three test cards (plain, tilted and light-on-dark print).
 
 ## Email notifications
 

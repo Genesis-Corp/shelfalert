@@ -400,3 +400,149 @@ export async function readTicketFields(worker, crops, { shouldStop = () => false
   }
   return result;
 }
+
+// ─── Business cards ─────────────────────────────────────────────────────────
+// A card is free-form: pull out the company, the rep's first and last name and
+// a phone number from whatever the reader returned, and leave a field empty
+// rather than guess when nothing fits.
+
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const URL_RE = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|net|org|biz|co|io)(?:\.[a-z]{2})?\b/i;
+const LABEL_RE = /^(?:tel(?:ephone)?|ph(?:one)?|mob(?:ile)?|cell|fax|email|e-mail|web(?:site)?|address|[tmfewa])\s*[:.)-]\s*/i;
+const TITLE_RE = /\b(manager|director|representative|rep|sales|account|executive|territory|area|state|national|regional|key|business|development|merchandis\w*|owner|founder|president|ceo|cfo|coo|supervisor|coordinator|consultant|specialist|officer|assistant|head|lead|buyer|marketing|operations|customer|service|retail|grocery|channel|category|trade|field|general|managing|partner|associate|support|team)\b/i;
+const COMPANY_RE = /\b(pty|ltd|limited|inc|llc|co|corp|corporation|company|group|holdings|foods?|beverages?|brands?|trading|distribution|distributors?|wholesale|supplies|industries|international|enterprises|products|australia|australasia|nz)\b/i;
+const ADDRESS_RE = /\b(street|st|road|rd|avenue|ave|drive|dr|highway|hwy|lane|ln|court|ct|place|pl|boulevard|blvd|parade|pde|crescent|cres|terrace|tce|unit|level|suite|po box|locked bag|gpo)\b/i;
+const STATE_POSTCODE_RE = /\b(?:nsw|vic|qld|wa|sa|tas|act|nt)\b\.?,?\s*\d{4}\b/i;
+const FREE_MAIL = /^(?:gmail|hotmail|outlook|yahoo|live|msn|icloud|me|bigpond|optusnet|tpg|iinet|westnet|aol)$/i;
+const DOMAIN_TLDS = new Set(["com", "net", "org", "biz", "co", "io", "au", "nz", "uk", "us"]);
+
+const titleCase = word => word.toLowerCase().replace(/(^|['’-])([a-z])/g, (_, edge, ch) => edge + ch.toUpperCase());
+
+// "0412000111" → "0412 000 111"; leaves overseas or oddly-sized numbers as printed.
+function formatPhone(raw) {
+  const printed = raw.replace(/\s+/g, " ").trim(), digits = printed.replace(/\D/g, "");
+  if (printed.startsWith("+") || digits.length !== 10) return printed;
+  return /^(?:04|13|18)/.test(digits) ? `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}` : `${digits.slice(0, 2)} ${digits.slice(2, 6)} ${digits.slice(6)}`;
+}
+
+function phoneFromLines(lines) {
+  const found = [];
+  for (const line of lines) {
+    if (/\b(?:abn|acn|fax)\b/i.test(line) || /^f\s*[:.)-]/i.test(line)) continue;
+    for (const match of line.matchAll(/\+?\(?\d[\d\s().-]{6,}\d/g)) {
+      const digits = match[0].replace(/\D/g, "");
+      if (digits.length < 8 || digits.length > 12) continue;
+      found.push({ text: match[0], mobile: /(?:^|\b)(?:m|mob|mobile|cell)\s*[:.)-]/i.test(line.slice(0, match.index + 1)) || /^(?:04|\+?614)/.test(digits.replace(/^\+/, "")) });
+    }
+  }
+  const best = found.find(p => p.mobile) || found[0];
+  return best ? formatPhone(best.text) : "";
+}
+
+// First word of the host's name, e.g. mark@mail.patties.com.au → "patties".
+function domainCore(email, urlText) {
+  const host = (email?.split("@")[1] || urlText || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#\s]/)[0];
+  const labels = host.split(".").filter(Boolean);
+  while (labels.length > 1 && DOMAIN_TLDS.has(labels[labels.length - 1])) labels.pop();
+  const core = labels[labels.length - 1] || "";
+  return core.length >= 3 && !FREE_MAIL.test(core) ? core : "";
+}
+
+function nameTokens(line) {
+  const tokens = line.replace(/^(?:mr|mrs|ms|miss|dr|prof)\.?\s+/i, "").split(/\s+/).filter(Boolean);
+  if (tokens.length < 2 || tokens.length > 4) return null;
+  const word = /^(?:[A-Z][a-z]+(?:['’-][A-Za-z][a-z]*)*|[A-Z]+(?:['’-][A-Z]+)*\.?)$/;
+  if (!tokens.every(t => word.test(t)) || tokens.filter(t => t.replace(/\W/g, "").length >= 2).length < 2) return null;
+  return tokens;
+}
+
+export function parseBusinessCard(text = "") {
+  const lines = text.split(/\r?\n/)
+    .flatMap(line => line.split(/\s*[|•·]\s*|\s[-–—]\s/))
+    .map(line => line.replace(/\s+/g, " ").trim()).filter(line => /[a-z0-9]/i.test(line));
+  const email = lines.map(l => l.match(EMAIL_RE)?.[0]).find(Boolean) || "";
+  const url = lines.filter(l => !EMAIL_RE.test(l)).map(l => l.match(URL_RE)?.[0]).find(Boolean) || "";
+  const core = domainCore(email, url), local = email.split("@")[0].toLowerCase();
+  const squash = s => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const isContact = l => EMAIL_RE.test(l) || URL_RE.test(l) || LABEL_RE.test(l) || /\d{2}[\d\s().-]{5,}\d/.test(l) || /\b(?:abn|acn)\b/i.test(l);
+  const isAddress = l => (/\d/.test(l) && ADDRESS_RE.test(l)) || STATE_POSTCODE_RE.test(l);
+  const isTitle = l => TITLE_RE.test(l) && !COMPANY_RE.test(l) && !nameTokens(l)?.every(t => /^[A-Z][a-z]+$/.test(t) && !TITLE_RE.test(t));
+
+  const phone = phoneFromLines(lines);
+  const plain = lines.map((line, i) => ({ line, i })).filter(({ line }) => !isContact(line) && !isAddress(line));
+
+  // Rep: a two-to-four word, name-shaped line, favoured when it sits next to a job title
+  // or matches the email address, and rejected when it reads as the company itself.
+  let rep = null;
+  for (const { line, i } of plain) {
+    const tokens = nameTokens(line);
+    if (!tokens || COMPANY_RE.test(line) || TITLE_RE.test(line)) continue;
+    const squashed = squash(line);
+    let score = 0;
+    if (lines[i + 1] && isTitle(lines[i + 1])) score += 3; else if (lines[i - 1] && isTitle(lines[i - 1])) score += 1;
+    if (local && tokens.filter(t => t.length > 1).every(t => local.includes(squash(t)))) score += 3;
+    if (core && (squashed.startsWith(core) || squashed.includes(core) || core.includes(squashed))) score -= 4;
+    if (score >= 0 && (!rep || score > rep.score)) rep = { score, tokens, i };
+  }
+  const repName = rep ? rep.tokens.map(t => (t === t.toUpperCase() && t.length > 1 ? titleCase(t) : t)).join(" ") : "";
+
+  // Company: a legal-style name or one that matches the web/email domain beats the first free line.
+  let company = null;
+  for (const { line, i } of plain) {
+    if (i === rep?.i || isTitle(line) || line.length < 2 || line.length > 60 || !/[a-z]{2}/i.test(line)) continue;
+    let score = -i * .1;
+    if (COMPANY_RE.test(line)) score += 4;
+    if (core && squash(line).includes(core)) score += 3;
+    if (!company || score > company.score) company = { score, line };
+  }
+  const fromDomain = core ? titleCase(core) : "";
+  const name = (company?.line || fromDomain).replace(/^[^A-Z0-9]+|[^A-Z0-9).]+$/gi, "").trim();
+  return { company: name, rep: repName, phone };
+}
+
+// Greyscale, contrast-stretched copy at a size Tesseract reads well; light print on a
+// dark card is flipped to dark-on-light.
+async function businessCardCanvas(file) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  try {
+    const scale = Math.min(2, 2000 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height), histogram = new Uint32Array(256), pixels = canvas.width * canvas.height;
+    for (let i = 0; i < pixels; i++) { const v = Math.round(luma(img.data, i * 4)); img.data[i * 4] = v; histogram[v]++; }
+    const percentile = share => { let n = 0; for (let v = 0; v < 256; v++) { n += histogram[v]; if (n >= pixels * share) return v; } return 255; };
+    const lo = percentile(.02), hi = Math.max(lo + 1, percentile(.98)), median = percentile(.5), invert = median < 110;
+    for (let i = 0; i < pixels; i++) {
+      let v = Math.max(0, Math.min(255, (img.data[i * 4] - lo) * 255 / (hi - lo)));
+      if (invert) v = 255 - v;
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  } finally { bitmap.close(); }
+  return canvas;
+}
+
+// Reads a photographed card with a Tesseract worker. A sparse-text second pass fills in
+// whatever the first (page-layout) pass missed.
+export async function readBusinessCard(worker, file, { shouldStop = () => false } = {}) {
+  const canvas = await businessCardCanvas(file);
+  let text = "", fields = { company: "", rep: "", phone: "" };
+  for (const mode of ["3", "11"]) {
+    if (shouldStop()) break;
+    await worker.setParameters({ tessedit_pageseg_mode: mode, tessedit_char_whitelist: "" });
+    const { data } = await worker.recognize(canvas), read = parseBusinessCard(data.text);
+    text = text ? `${text}\n${data.text}` : data.text;
+    fields = { company: fields.company || read.company, rep: fields.rep || read.rep, phone: fields.phone || read.phone };
+    if (fields.company && fields.rep && fields.phone) break;
+  }
+  return { text: text.trim(), fields };
+}
+
+export async function createOcrWorker() {
+  const { createWorker } = await import("tesseract.js");
+  const assetRoot = `${process.env.PUBLIC_URL || ""}/ocr`;
+  return createWorker("eng", 1, { workerPath: `${assetRoot}/worker.min.js`, workerBlobURL: false, corePath: `${assetRoot}/core`, langPath: `${assetRoot}/lang` });
+}

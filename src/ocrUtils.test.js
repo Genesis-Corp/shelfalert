@@ -1,4 +1,4 @@
-import { productTextFromOcr, stockCodeFromOcr, ticketLocationFromOcr, encodeGapNotes, decodeGapNotes, nameSuggestion, isTicketGreen } from "./ocrUtils";
+import { productTextFromOcr, stockCodeFromOcr, ticketLocationFromOcr, encodeGapNotes, decodeGapNotes, nameSuggestion, isTicketGreen, parseBusinessCard } from "./ocrUtils";
 
 test("suggests the product and size while skipping shelf price labels", () => {
   expect(productTextFromOcr("SPECIAL\n$4.50\nBirds Eye Chicken Nuggets\n400g\nSAVE $1.00"))
@@ -58,4 +58,34 @@ test("only suggests a product name when the read is trustworthy", () => {
   expect(nameSuggestion({ text: "TMG SAUERKRAUT 1KG", confidence: 60, agreement: .91 })).toBe("TMG SAUERKRAUT 1KG");
   expect(nameSuggestion({ text: "FRIDRIEY ABUL OLVEN TUULM", confidence: 34, agreement: .79 })).toBe("");
   expect(nameSuggestion({ text: "", confidence: 90, agreement: 1 })).toBe("");
+});
+
+test("reads company, rep and mobile from a typical business card", () => {
+  const text = "PATTIES FOODS\nMark Reynolds\nTerritory Sales Manager\nM: 0412 000 111\nT: 03 5155 1234\nF: 03 5155 1299\nmark.reynolds@patties.com.au\nwww.patties.com.au\n12 Industrial Rd, Bairnsdale VIC 3875";
+  expect(parseBusinessCard(text)).toEqual({ company: "PATTIES FOODS", rep: "Mark Reynolds", phone: "0412 000 111" });
+});
+
+test("finds the rep above the job title and the company by its legal suffix", () => {
+  const text = "Jane Citizen\nKey Account Manager\nBega Cheese Limited\nPh: (02) 9999 8888\njane.citizen@bega.com.au";
+  expect(parseBusinessCard(text)).toEqual({ company: "Bega Cheese Limited", rep: "Jane Citizen", phone: "02 9999 8888" });
+});
+
+test("tidies an all-caps name and ignores fax, ABN and address numbers", () => {
+  const text = "JOHN O'BRIEN\nSales Representative\nGolden Circle\nFax 03 9876 5432\nABN 12 345 678 901\n45 Smith Street, Richmond VIC 3121\nTel 03 9123 4567";
+  expect(parseBusinessCard(text)).toEqual({ company: "Golden Circle", rep: "John O'Brien", phone: "03 9123 4567" });
+});
+
+test("does not mistake a two-word company that matches the email domain for the rep", () => {
+  const text = "Bega Cheese\nSam Nguyen\nsam.nguyen@bega.com.au\n0433 222 111";
+  expect(parseBusinessCard(text)).toEqual({ company: "Bega Cheese", rep: "Sam Nguyen", phone: "0433 222 111" });
+});
+
+test("falls back to the web domain for the company and leaves missing fields empty", () => {
+  expect(parseBusinessCard("Priya Shah\nmobile 0400 111 222\npriya@freshco.com.au")).toEqual({ company: "Freshco", rep: "Priya Shah", phone: "0400 111 222" });
+  expect(parseBusinessCard("")).toEqual({ company: "", rep: "", phone: "" });
+});
+
+test("keeps a +61 number as printed and prefers the mobile", () => {
+  const text = "Acme Supplies Pty Ltd\nTom Lee\nOffice 1300 123 456\nMobile +61 411 222 333";
+  expect(parseBusinessCard(text)).toEqual({ company: "Acme Supplies Pty Ltd", rep: "Tom Lee", phone: "+61 411 222 333" });
 });

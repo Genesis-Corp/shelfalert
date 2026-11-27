@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { getWeeklyData, getMonthlyWeeklyTotals, getMonthlyDayBreakdown, generateTheftCSV } from "./theftUtils";
-import { encodeGapNotes, decodeGapNotes, cropGreenShelfTicket, readTicketFields, nameSuggestion } from "./ocrUtils";
+import { encodeGapNotes, decodeGapNotes, cropGreenShelfTicket, readTicketFields, nameSuggestion, readBusinessCard, createOcrWorker } from "./ocrUtils";
 
 // ─── SUPABASE CLIENT (official library — handles auth/refresh automatically) ──
 const supabase = createClient(
@@ -958,10 +958,7 @@ function GapForm({ suppliers, gaps = [], token, numAisles, numBays, depts, onSav
   // photo (and tearing it down) is what made the screen stutter while scanning.
   const getWorker = () => {
     if (!workerRef.current) {
-      workerRef.current = import("tesseract.js").then(({ createWorker }) => {
-        const assetRoot = `${process.env.PUBLIC_URL || ""}/ocr`;
-        return createWorker("eng", 1, { workerPath: `${assetRoot}/worker.min.js`, workerBlobURL: false, corePath: `${assetRoot}/core`, langPath: `${assetRoot}/lang` });
-      });
+      workerRef.current = createOcrWorker();
       workerRef.current.catch(() => { workerRef.current = null; });
     }
     return workerRef.current;
@@ -1118,6 +1115,52 @@ function SupplierForm({ supplier, onSave, onClose }) {
   const s = (k, v) => setF(p => ({ ...p, [k]: v }));
   const canSave = f.name.trim().length > 0;
   const hasContacts = "contacts" in navigator && "ContactsManager" in window;
+  const [cardLoading, setCardLoading] = useState(false);
+  const [cardMessage, setCardMessage] = useState("");
+  const [cardText, setCardText] = useState("");
+  const [cardPreview, setCardPreview] = useState("");
+  const cameraRef = useRef(); const uploadRef = useRef(); const scanId = useRef(0);
+  const workerRef = useRef(null); const previewUrl = useRef("");
+  // The reader is created once, on first use, and reused for later cards.
+  const getWorker = () => {
+    if (!workerRef.current) {
+      workerRef.current = createOcrWorker();
+      workerRef.current.catch(() => { workerRef.current = null; });
+    }
+    return workerRef.current;
+  };
+  useEffect(() => () => {
+    scanId.current++;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    workerRef.current?.then(w => w.terminate()).catch(() => {});
+  }, []);
+  const handleCard = async (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    e.target.value = "";
+    const currentScan = ++scanId.current;
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = URL.createObjectURL(file);
+    setCardPreview(previewUrl.current); setCardText(""); setCardMessage("Reading the business card on this device…"); setCardLoading(true);
+    try {
+      // Let the preview paint before the heavy image work starts.
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const worker = await getWorker();
+      const { text, fields } = await readBusinessCard(worker, file, { shouldStop: () => scanId.current !== currentScan });
+      if (scanId.current !== currentScan) return;
+      setCardText(text.slice(0, 800));
+      // Fields the card gave an answer for replace what was there; the rest are left alone.
+      setF(prev => ({ ...prev, name: fields.company || prev.name, contact: fields.rep || prev.contact, phone: fields.phone || prev.phone }));
+      const found = [fields.company && "company name", fields.rep && "rep name", fields.phone && "phone number"].filter(Boolean);
+      setCardMessage(found.length === 3 ? "Card read. Check the details before saving."
+        : found.length ? `Found the ${found.join(", ")}. Check them and fill in the rest.`
+        : "The card could not be read clearly. Retake the photo in good light, or enter the details manually.");
+    } catch (error) {
+      console.error("Business card reading failed:", error);
+      if (scanId.current === currentScan) setCardMessage("Card reading was unavailable. You can still enter the details manually.");
+    } finally {
+      if (scanId.current === currentScan) setCardLoading(false);
+    }
+  };
 
   const importContact = async () => {
     try {
@@ -1137,6 +1180,17 @@ function SupplierForm({ supplier, onSave, onClose }) {
           Import from Contacts
         </button>
       )}
+      <Field label="Business card photo" hint="Fills in the company, rep and phone number. The card is read on your device; check the details before saving.">
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <button type="button" disabled={cardLoading} onClick={() => { getWorker().catch(() => {}); cameraRef.current.click(); }} style={{ ...BS, display: "flex", alignItems: "center", gap: 6 }}><Icon d={IC.cam} size={14} /> Take photo</button>
+          <button type="button" disabled={cardLoading} onClick={() => { getWorker().catch(() => {}); uploadRef.current.click(); }} style={BS}>Upload image</button>
+          <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={handleCard} />
+          <input ref={uploadRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleCard} />
+        </div>
+        {cardPreview && <img src={cardPreview} alt="Selected business card" style={{ display: "block", marginTop: 10, width: "100%", height: 140, objectFit: "contain", background: "var(--ib)", borderRadius: 8 }} />}
+        {cardMessage && <div role="status" style={{ fontSize: 12, color: cardLoading ? "var(--t2)" : "var(--positive)", marginTop: 8 }}>{cardMessage}</div>}
+        {cardText && <details style={{ marginTop: 8, color: "var(--t2)", fontSize: 12 }}><summary>Show recognised text</summary><div style={{ whiteSpace: "pre-wrap", overflow: "auto", maxHeight: 140, marginTop: 6, padding: 8, background: "var(--ib)", borderRadius: 6 }}>{cardText}</div></details>}
+      </Field>
       <Field label="Company / Supplier Name"><input style={IS} placeholder="e.g. Patties Foods" value={f.name} onChange={e => s("name", e.target.value)} /></Field>
       <Field label="Rep Name (optional)"><input style={IS} placeholder="e.g. Mark Reynolds" value={f.contact} onChange={e => s("contact", e.target.value)} /></Field>
       <Field label="Phone (optional)"><input style={IS} placeholder="e.g. 0412 000 111" value={f.phone} onChange={e => s("phone", e.target.value)} /></Field>
