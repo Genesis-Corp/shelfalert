@@ -2,6 +2,13 @@
 
 When Jericho says **“Next change”**, read this file, take the first unfinished item, implement it, then update this checklist and the notes below. Do not mark an item complete until it has been checked.
 
+## Store workflow refresh · 19 December 2026
+
+- Today links directly to active and priority gaps, near-code items and suppliers with outstanding credits. Gaps can be sorted by aisle and bay.
+- Mobile navigation opens Gaps and Near Code directly. More contains theft, reports, settings and sign out.
+- Stock records have separate product deletion and record removal confirmations. Gap entry keeps the draft on a failed save.
+- Date alerts use the store's calendar day. Reviewed signed-in views with sample data in Chromium at phone, tablet and desktop sizes. Real store authentication and camera capture still need a device check.
+
 ## Interface
 
 - [x] Remove emoji from the application and alert email template.

@@ -1,4 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { Dashboard, GapsView, CloseToCodeView, Shell } from "./StoreViews";
+import { Brand, Badge, IC, Icon, ListSearch, Modal, Card, Field, Spin, IS, BS, BP, BD, STATUS_META, CODE_STATUS_META, Confirmation } from "./ui";
+import { storeDate, visitDays, codeAlert, isActive, fmtDate, fmtLocation, matchesSearch } from "./storeUtils";
+import "./index.css";
 import { createClient } from "@supabase/supabase-js";
 import { getWeeklyData, getMonthlyWeeklyTotals, getMonthlyDayBreakdown, generateTheftCSV } from "./theftUtils";
 import { encodeGapNotes, decodeGapNotes, cropGreenShelfTicket, readTicketFields, nameSuggestion, readBusinessCard, createOcrWorker } from "./ocrUtils";
@@ -96,13 +100,6 @@ const buildAisleOptions = (numAisles, depts = []) => {
 const buildBayOptions = (numBays) =>
   Array.from({ length: numBays }, (_, i) => ({ value: String(i + 1), label: `Bay ${i + 1}` }));
 
-const fmtLocation = (aisle, bay, depts = []) => {
-  if (!aisle) return "";
-  const dept = depts.find(d => d.code === aisle);
-  const aisleLabel = dept ? dept.label : `Aisle ${aisle}`;
-  return bay ? `${aisleLabel} · Bay ${bay}` : aisleLabel;
-};
-
 const CREDIT_TYPES = ["damaged", "out_of_code", "non_scan"];
 const CREDIT_TYPE_META = {
   damaged:     { label: "Damaged",     color: "var(--danger)", bg: "var(--danger-bg)", border: "var(--danger-border)", icon: "D" },
@@ -116,37 +113,7 @@ const CREDIT_STATUS_META = {
   disputed:  { label: "Disputed",  bg: "var(--danger-bg)", text: "var(--danger)", border: "var(--danger-border)" },
   resolved:  { label: "Resolved",  bg: "var(--ib)", text: "var(--t2)", border: "var(--b)" },
 };
-const STATUS_META = {
-  missed:              { label: "Missed",       bg: "var(--danger-bg)", text: "var(--danger)", border: "var(--danger-border)" },
-  ordered:             { label: "Ordered",      bg: "var(--positive-bg)", text: "var(--positive)", border: "var(--positive-border)" },
-  awaiting_arrival:    { label: "Awaiting Arrival", bg: "var(--info-bg)", text: "var(--info)", border: "var(--info-border)" },
-  unavailable:         { label: "Unavailable",  bg: "var(--warning-bg)", text: "var(--warning)", border: "var(--warning-border)" },
-  open:                { label: "Open",         bg: "var(--info-bg)", text: "var(--info)", border: "var(--info-border)" },
-  deletion_confirmed:  { label: "Deletion",  bg: "var(--purple-bg)", text: "var(--purple)", border: "var(--purple-border)" },
-  deletion_followup:   { label: "Possible Deletion",   bg: "var(--orange-bg)", text: "var(--orange)", border: "var(--orange-border)" },
-};
-// Gaps in these statuses are finalised and have left the active Gaps page.
-const RESOLVED_GAP_STATUSES = ["ordered", "deletion_confirmed"];
-const CODE_STATUS_META = {
-  active:      { label: "Active",      bg: "var(--info-bg)", text: "var(--info)", border: "var(--info-border)" },
-  marked_down: { label: "Marked Down", bg: "var(--warning-bg)", text: "var(--warning)", border: "var(--warning-border)" },
-  returned:    { label: "Returned",    bg: "var(--positive-bg)", text: "var(--positive)", border: "var(--positive-border)" },
-  removed:     { label: "Removed",     bg: "var(--ib)", text: "var(--t2)", border: "var(--b)" },
-};
-
-const getCodeAlert = (useByDate) => {
-  if (!useByDate) return null;
-  const days = Math.ceil((new Date(useByDate) - new Date()) / 86400000);
-  if (days < 0)    return { label: "EXPIRED — Remove now",       color: "var(--danger)", bg: "var(--danger-bg)", border: "var(--danger-border)" };
-  if (days === 0)  return { label: "Remove from shelf TODAY",     color: "var(--danger)", bg: "var(--danger-bg)", border: "var(--danger-border)" };
-  if (days <= 2)   return { label: "Clearance — 2 days left",    color: "var(--danger)", bg: "var(--danger-bg)", border: "var(--danger-border)" };
-  if (days <= 7)   return { label: "Urgent action — 1 week left",color: "var(--orange)", bg: "var(--orange-bg)", border: "var(--orange-border)" };
-  if (days <= 14)  return { label: "Action required — 2 weeks",  color: "var(--warning)", bg: "var(--warning-bg)", border: "var(--warning-border)" };
-  return null;
-};
-const daysUntil = (d) => d ? Math.ceil((new Date(d) - new Date()) / 86400000) : null;
 const fmt$ = (v) => v ? `$${parseFloat(v).toFixed(2)}` : "—";
-const fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 // ─── MAPPERS ──────────────────────────────────────────────────────────────────
 const mapGap = (g) => ({
@@ -189,89 +156,13 @@ const downloadTheftCSV = (content, filename) => {
 };
 
 // ─── ICONS ────────────────────────────────────────────────────────────────────
-const Icon = ({ d, size = 18, color = "currentColor", sw = 1.8 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
-    {Array.isArray(d) ? d.map((p, i) => <path key={i} d={p} />) : <path d={d} />}
-  </svg>
-);
-const IC = {
-  home:   "M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z",
-  gap:    ["M3 3h18v4H3z","M3 10h18v4H3z","M3 17h18v4H3z"],
-  sup:    "M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75",
-  bell:   "M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0",
-  cam:    ["M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z","M12 17a4 4 0 100-8 4 4 0 000 8"],
-  plus:   "M12 5v14M5 12h14",
-  edit:   ["M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7","M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"],
-  trash:  ["M3 6h18","M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"],
-  x:      "M18 6L6 18M6 6l12 12",
-  report: ["M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z","M14 2v6h6","M16 13H8M16 17H8M10 9H8"],
-  cog:    ["M12 15a3 3 0 100-6 3 3 0 000 6z","M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"],
-  dl:     "M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3",
-  out:    ["M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4","M16 17l5-5-5-5","M21 12H9"],
-  ref:    "M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15",
-  eye:    ["M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z","M12 12m-3 0a3 3 0 106 0 3 3 0 00-6 0"],
-  eyeOff: ["M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94","M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19","M1 1l22 22"],
-  code:   ["M12 2a10 10 0 100 20A10 10 0 0012 2z","M12 6v6l4 2"],
-  chev:   "M6 9l6 6 6-6",
-  dollar: ["M12 1v22","M17 5H9.5a3.5 3.5 0 100 7h5a3.5 3.5 0 110 7H6"],
-  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
-};
-
-// ─── SHARED UI ────────────────────────────────────────────────────────────────
-const IS = { width: "100%", background: "var(--ib)", border: "1px solid var(--b)", borderRadius: 8, padding: "10px 12px", color: "var(--t1)", fontSize: 14, fontFamily: "var(--fb)", outline: "none", boxSizing: "border-box" };
-const BP = { background: "var(--a)", color: "var(--on-a)", border: "none", borderRadius: 8, padding: "10px 20px", fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "var(--fb)" };
-const BS = { background: "transparent", color: "var(--t2)", border: "1px solid var(--b)", borderRadius: 8, padding: "10px 20px", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "var(--fb)" };
-const BD = { background: "var(--danger-bg)", color: "var(--danger)", border: "1px solid var(--danger-border)", borderRadius: 8, padding: "10px 20px", fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "var(--fb)" };
-const matchesSearch = (query, ...values) => values.some(value => String(value || "").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-
-function ListSearch({ value, onChange, label, placeholder }) {
-  return <input className="list-search" type="search" aria-label={label} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} style={IS} />;
-}
-
-function Badge({ status, meta = STATUS_META }) {
-  const m = meta[status] || STATUS_META.open;
-  return <span style={{ background: m.bg, color: m.text, border: `1px solid ${m.border}`, padding: "2px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--fm)", whiteSpace: "nowrap" }}>{m.label}</span>;
-}
 function Dot({ priority }) {
   return <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: priority === "high" ? "var(--danger)" : "var(--t2)", marginRight: 6, flexShrink: 0, boxShadow: priority === "high" ? "0 0 6px var(--danger)" : "none" }} />;
 }
-function Card({ children, style = {}, onClick }) {
-  return (
-    <div onClick={onClick} style={{ background: "var(--c)", border: "1px solid var(--b)", borderRadius: 12, padding: "18px 20px", cursor: onClick ? "pointer" : "default", transition: "border-color .2s, transform .15s", ...style }}
-      onMouseEnter={e => { if (onClick) { e.currentTarget.style.borderColor = "var(--a)"; e.currentTarget.style.transform = "translateY(-1px)"; }}}
-      onMouseLeave={e => { if (onClick) { e.currentTarget.style.borderColor = "var(--b)"; e.currentTarget.style.transform = ""; }}}>
-      {children}
-    </div>
-  );
-}
-function Modal({ title, onClose, children, width = 540 }) {
-  return (
-    <div className="modal-backdrop" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.75)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-dialog" style={{ background: "var(--s)", border: "1px solid var(--b)", borderRadius: 16, width: "100%", maxWidth: width, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 24px 80px rgba(0,0,0,.6)" }}>
-        <div className="modal-heading" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "20px 24px", borderBottom: "1px solid var(--b)" }}>
-          <span style={{ fontFamily: "var(--fd)", fontSize: 18, color: "var(--t1)", fontWeight: 600 }}>{title}</span>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--tm)", padding: 4 }}><Icon d={IC.x} /></button>
-        </div>
-        <div className="modal-body" style={{ padding: "24px" }}>{children}</div>
-      </div>
-    </div>
-  );
-}
-function Field({ label, hint, children }) {
-  return (
-    <div style={{ marginBottom: 18 }}>
-      <label style={{ display: "block", fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: "var(--tm)", marginBottom: 6, fontFamily: "var(--fm)" }}>{label}</label>
-      {children}
-      {hint && <span style={{ fontSize: 11, color: "var(--tm)", marginTop: 4, display: "block" }}>{hint}</span>}
-    </div>
-  );
-}
-function Spin() { return <div style={{ width: 18, height: 18, border: "2px solid var(--b)", borderTopColor: "var(--a)", borderRadius: "50%", animation: "spin .7s linear infinite" }} />; }
 function Toast({ msg, type = "success", onDone }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(onDone, 3500); return () => clearTimeout(t); }, []);
-  const c = { success: "var(--a)", error: "var(--danger)", info: "var(--info)" }[type] || "var(--a)";
-  return <div style={{ position: "fixed", bottom: "calc(80px + env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", maxWidth: "calc(100vw - 24px)", background: "var(--s)", border: `1px solid ${c}`, borderRadius: 10, padding: "12px 20px", color: c, fontSize: 13, fontWeight: 600, zIndex: 2000, boxShadow: "0 8px 32px rgba(0,0,0,.6)", overflowWrap: "anywhere" }}>{msg}</div>;
+  return <div className={"toast " + type} role={type === "error" ? "alert" : "status"}>{msg}</div>;
 }
 
 // ─── LOCATION PICKER ──────────────────────────────────────────────────────────
@@ -323,343 +214,94 @@ function LoginScreen({ onLogin }) {
     setLoading(false);
   };
 
-  return (
-    <div style={{ minHeight: "100vh", background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-      <div style={{ width: "100%", maxWidth: 420 }}>
-        <div style={{ textAlign: "center", marginBottom: 36 }}>
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}><span style={{ width: 54, height: 54, borderRadius: 16, background: "var(--ad)", display: "grid", placeItems: "center" }}><Icon d={IC.gap} size={27} color="var(--a)" /></span></div>
-          <div style={{ fontFamily: "var(--fd)", fontSize: 34, fontWeight: 900, color: "var(--a)", letterSpacing: -1 }}>ShelfAlert</div>
-          <div style={{ color: "var(--tm)", fontSize: 14, marginTop: 4 }}>Supermarket gap management</div>
+  const registering = mode === "signup";
+  return <main className="welcome">
+    <section className="welcome-art">
+      <Brand />
+      <div className="art-copy"><h1>Every shelf<br />in sight.</h1></div>
+      <ShelfIllustration />
+    </section>
+    <section className="login">
+      <form onSubmit={e => { e.preventDefault(); if (!loading) submit(); }}>
+        <Brand />
+        <h2>{registering ? "Create an account" : "Welcome back"}</h2>
+        <p>{registering ? "Set up your ShelfAlert sign-in." : "Sign in to your store."}</p>
+        {registering && <Field label="Your name"><input autoComplete="name" style={IS} placeholder="Sarah K." value={name} onChange={e => setName(e.target.value)} /></Field>}
+        <Field label="Email"><input style={IS} type="email" autoComplete="username" placeholder="you@store.com.au" value={email} onChange={e => setEmail(e.target.value)} /></Field>
+        <label className="field-name" htmlFor="login-pass">Password</label>
+        <div className="password">
+          <input id="login-pass" style={IS} autoComplete={registering ? "new-password" : "current-password"} type={showPass ? "text" : "password"} placeholder="Enter your password" value={pass} onChange={e => setPass(e.target.value)} />
+          <button type="button" className="icon-btn" aria-label={showPass ? "Hide password" : "Show password"} onClick={() => setShowPass(v => !v)}><Icon d={showPass ? IC.eyeOff : IC.eye} /></button>
         </div>
-        <Card>
-          {mode === "signup" && <Field label="Your Name"><input style={IS} placeholder="Sarah K." value={name} onChange={e => setName(e.target.value)} /></Field>}
-          <Field label="Email"><input style={IS} type="email" placeholder="you@store.com.au" value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === "Enter" && submit()} /></Field>
-          <Field label="Password">
-            <div style={{ position: "relative" }}>
-              <input style={{ ...IS, paddingRight: 40 }} type={showPass ? "text" : "password"} placeholder="••••••••" value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === "Enter" && submit()} />
-              <button onClick={() => setShowPass(v => !v)} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--tm)", padding: 0 }}><Icon d={showPass ? IC.eyeOff : IC.eye} size={15} /></button>
-            </div>
-          </Field>
-          {err && <div style={{ fontSize: 12, color: err.includes("created") ? "var(--positive)" : "var(--danger)", marginBottom: 12, padding: "8px 12px", background: err.includes("created") ? "var(--positive-bg)" : "var(--danger-bg)", borderRadius: 6 }}>{err}</div>}
-          <button onClick={submit} disabled={loading} style={{ ...BP, width: "100%", padding: 14, fontSize: 15, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-            {loading ? <Spin /> : (mode === "signup" ? "Create Account" : "Sign In")}
+        {err && <div role="alert" className={"notice " + (err.includes("created") ? "positive" : "danger")}>{err}</div>}
+        <button type="submit" disabled={loading} className="btn primary">
+          {loading ? <Spin /> : <>{registering ? "Create account" : "Sign in"}<Icon d={IC.arrow} /></>}
+        </button>
+        <div className="signup">
+          {registering ? "Have an account?" : "New to ShelfAlert?"}
+          <button type="button" className="link" onClick={() => { setErr(""); setMode(registering ? "signin" : "signup"); }}>
+            {registering ? "Sign in" : "Sign up"}
           </button>
-          <div style={{ textAlign: "center", marginTop: 14, fontSize: 13, color: "var(--tm)" }}>
-            {mode === "signin" ? <>No account? <button onClick={() => setMode("signup")} style={{ background: "none", border: "none", color: "var(--a)", cursor: "pointer", fontSize: 13 }}>Sign up</button></> : <>Have an account? <button onClick={() => setMode("signin")} style={{ background: "none", border: "none", color: "var(--a)", cursor: "pointer", fontSize: 13 }}>Sign in</button></>}
-          </div>
-        </Card>
-      </div>
-    </div>
-  );
+        </div>
+      </form>
+    </section>
+  </main>;
 }
 
-// ─── DASHBOARD ────────────────────────────────────────────────────────────────
-function Dashboard({ gaps, suppliers, codeItems, credits, notifs, onResolve, onDismissNotif, onLogGap, onAddCode, onAddTheft, onViewGaps, onViewSupplier, timezone }) {
-  const [previewImage, setPreviewImage] = useState(null);
-  const today = new Intl.DateTimeFormat("en-AU", { weekday: "long", timeZone: timezone }).format(new Date());
-  const tmrw  = new Intl.DateTimeFormat("en-AU", { weekday: "long", timeZone: timezone }).format(new Date(Date.now() + 86400000));
-  const open = gaps.filter(g => !RESOLVED_GAP_STATUSES.includes(g.status));
-  const recentGaps = gaps.filter(g => g.status !== "deletion_confirmed");
-  const priorityGaps = open.filter(g => g.priority === "high" || g.status === "missed");
-  const urgentCode = codeItems.filter(c => c.status === "active" && getCodeAlert(c.useByDate));
-  const pendingCredits = credits.filter(c => ["pending","confirmed"].includes(c.status));
-  const pendingTotal = pendingCredits.reduce((sum, c) => sum + (parseFloat(c.value) || 0), 0);
-  const repSchedule = [...suppliers.filter(s => s.visitDay === today).map(s => ({ ...s, when: "TODAY" })), ...suppliers.filter(s => s.visitDay === tmrw).map(s => ({ ...s, when: "TOMORROW" }))];
-
-  return (
-    <div>
-      <div className="today-intro" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16, marginBottom: 24 }}>
-        <div>
-          <h2 style={{ fontSize: 21, lineHeight: 1.2, color: "var(--t1)", margin: 0 }}>What needs attention</h2>
-          <p style={{ color: "var(--t2)", fontSize: 14, marginTop: 5 }}>Rep visits, urgent dates and open gaps for your store.</p>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" onClick={onLogGap} style={{ ...BP, display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}><Icon d={IC.plus} size={17} /> Log gap</button>
-          <button type="button" onClick={onAddCode} style={{ ...BS, display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}><Icon d={IC.plus} size={17} /> Near Code</button>
-          <button type="button" onClick={onAddTheft} style={{ ...BS, display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}><Icon d={IC.plus} size={17} /> Theft</button>
-        </div>
-      </div>
-      {repSchedule.length === 0 && urgentCode.length === 0 && notifs.filter(n => !n.read).length === 0 && (
-        <Card style={{ marginBottom: 24, background: "var(--positive-bg)", borderColor: "var(--positive-border)" }}>
-          <strong style={{ color: "var(--t1)", fontSize: 15 }}>No scheduled alerts right now</strong>
-          <p style={{ color: "var(--t2)", marginTop: 4, fontSize: 13 }}>Use Log gap to record an item when you find an empty shelf.</p>
-        </Card>
-      )}
-      {repSchedule.length > 0 && (
-        <div style={{ marginTop: 24, marginBottom: 24 }}>
-          <h3 style={{ fontFamily: "var(--fd)", fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 2, marginBottom: 10 }}>Rep Schedule</h3>
-          {repSchedule.map(s => {
-            const rg = gaps.filter(g => g.supplierId === s.id && !RESOLVED_GAP_STATUSES.includes(g.status)).length;
-            const followUps = gaps.filter(g => g.supplierId === s.id && g.status === "deletion_followup").length;
-            const repCreditTotal = credits.filter(c => c.supplierId === s.id && ["pending","confirmed"].includes(c.status)).reduce((sum, c) => sum + (parseFloat(c.value) || 0), 0);
-            return (
-              <Card key={s.id + s.when} style={{ marginBottom: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
-                      <span style={{ fontSize: 10, fontWeight: 800, color: s.when === "TODAY" ? "var(--orange)" : "var(--warning)", fontFamily: "var(--fm)", letterSpacing: 1, background: s.when === "TODAY" ? "var(--orange-bg)" : "var(--warning-bg)", padding: "2px 8px", borderRadius: 10 }}>{s.when}</span>
-                      <button onClick={() => onViewSupplier(s.id)} aria-label={`View ${s.name} in Suppliers`} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontWeight: 700, color: "var(--t1)", fontSize: 15, fontFamily: "inherit", textDecoration: "underline", textDecorationColor: "var(--b)", textUnderlineOffset: 3 }}>{s.name}</button>
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--tm)" }}>{s.contact} · {s.phone}</div>
-                    {s.deliveryDay && <div style={{ fontSize: 12, color: "var(--warning)", marginTop: 4 }}>Note: delivers {s.deliveryDay}</div>}
-                    {repCreditTotal > 0 && <div style={{ fontSize: 12, color: "var(--positive)", marginTop: 4 }}>{fmt$(repCreditTotal)} outstanding credits to claim</div>}
-                  </div>
-                  <div style={{ display: "flex", gap: 16 }}>
-                    <div style={{ textAlign: "right" }}>
-                      <div style={{ fontSize: 24, fontWeight: 800, color: rg > 0 ? "var(--danger)" : "var(--positive)", fontFamily: "var(--fd)" }}>{rg}</div>
-                      <div style={{ fontSize: 10, color: "var(--tm)", fontFamily: "var(--fm)" }}>OPEN GAPS</div>
-                    </div>
-                    {followUps > 0 && (
-                      <div style={{ textAlign: "right" }}>
-                        <div style={{ fontSize: 24, fontWeight: 800, color: "var(--orange)", fontFamily: "var(--fd)" }}>{followUps}</div>
-                        <div style={{ fontSize: 10, color: "var(--tm)", fontFamily: "var(--fm)" }}>FOLLOW UPS</div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
-      {urgentCode.length > 0 && (
-        <div style={{ marginBottom: 24 }}>
-          <h3 style={{ fontFamily: "var(--fd)", fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 2, marginBottom: 10 }}>Close to Code Alerts</h3>
-          {urgentCode.map(c => { const alert = getCodeAlert(c.useByDate); return (
-            <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 12, background: alert.bg, border: `1px solid ${alert.border}`, borderRadius: 10, padding: "12px 16px", marginBottom: 8 }}>
-              <Icon d={IC.code} size={16} color={alert.color} />
-              <div style={{ flex: 1 }}><div style={{ fontSize: 13, color: "var(--t1)", fontWeight: 600 }}>{c.description}</div><div style={{ fontSize: 11, color: alert.color, marginTop: 2 }}>{alert.label} · Use by {fmtDate(c.useByDate)}</div></div>
-              <div style={{ fontSize: 11, color: "var(--tm)", fontFamily: "var(--fm)", whiteSpace: "nowrap" }}>{fmtLocation(c.aisle, c.bay)}</div>
-            </div>
-          ); })}
-        </div>
-      )}
-
-      {priorityGaps.length > 0 && (
-        <section style={{ marginBottom: 24 }} aria-label="Priority gaps">
-          <h3 style={{ fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>Priority gaps</h3>
-          {priorityGaps.slice(0, 5).map(g => (
-            <Card key={g.id} style={{ marginBottom: 8, borderColor: "var(--danger-border)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                {g.imageUrl && <button type="button" onClick={() => setPreviewImage({ url: g.imageUrl, description: g.description })} aria-label={`View photo for ${g.description}`} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in" }}><img src={g.imageUrl} alt="" style={{ width: 60, height: 60, borderRadius: 8, objectFit: "cover" }} /></button>}
-                <div style={{ flex: 1, minWidth: 150 }}><strong style={{ color: "var(--t1)" }}>{g.description}</strong><div style={{ color: "var(--t2)", fontSize: 12, marginTop: 3 }}>{g.stockCode && `Stock ${g.stockCode} · `}{suppliers.find(s => s.id === g.supplierId)?.name || "Unknown supplier"} · {fmtLocation(g.aisle, g.bay)}</div></div>
-                <Badge status={g.status} />
-              </div>
-            </Card>
-          ))}
-          {priorityGaps.length > 5 && <button type="button" onClick={onViewGaps} style={{ ...BS, padding: "6px 10px", fontSize: 12 }}>View all {priorityGaps.length} priority gaps</button>}
-        </section>
-      )}
-
-      {notifs.filter(n => !n.read).length > 0 && (
-        <div style={{ marginBottom: 24 }}>
-          <h3 style={{ fontFamily: "var(--fd)", fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 2, marginBottom: 10 }}>Alerts</h3>
-          {notifs.filter(n => !n.read).map(n => (
-            <div key={n.id} style={{ display: "flex", alignItems: "center", gap: 12, background: n.type === "urgent" ? "var(--orange-bg)" : n.type === "warning" ? "var(--warning-bg)" : "var(--purple-bg)", border: `1px solid ${n.type === "urgent" ? "var(--orange-border)" : n.type === "warning" ? "var(--warning-border)" : "var(--info-border)"}`, borderRadius: 10, padding: "12px 16px", marginBottom: 8 }}>
-              <Icon d={IC.bell} size={16} color={n.type === "urgent" ? "var(--orange)" : n.type === "warning" ? "var(--warning)" : "var(--info)"} />
-              <span style={{ flex: 1, fontSize: 13, color: "var(--t2)" }}>{n.text}</span>
-              <button onClick={() => onDismissNotif(n.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--tm)", padding: 2 }}><Icon d={IC.x} size={13} /></button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 10 }}>
-        <h3 style={{ fontFamily: "var(--fd)", fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 2 }}>Recent Gaps</h3>
-        <button type="button" onClick={onViewGaps} style={{ ...BS, padding: "6px 10px", fontSize: 12 }}>View all gaps</button>
-      </div>
-      {recentGaps.length === 0 && <div style={{ textAlign: "center", color: "var(--tm)", padding: 32, fontSize: 14 }}>No gaps logged yet</div>}
-      {recentGaps.slice(0, 5).map(g => {
-        const sup = suppliers.find(s => s.id === g.supplierId);
-        return (
-          <Card key={g.id} style={{ marginBottom: 8 }}>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-              {g.imageUrl && <button type="button" onClick={() => setPreviewImage({ url: g.imageUrl, description: g.description })} aria-label={`View photo for ${g.description}`} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", flexShrink: 0 }}><img src={g.imageUrl} alt="" style={{ width: 60, height: 60, borderRadius: 8, objectFit: "cover" }} /></button>}
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}><Dot priority={g.priority} /><span style={{ fontWeight: 600, fontSize: 14, color: "var(--t1)" }}>{g.description}</span></div>
-                <div style={{ fontSize: 12, color: "var(--tm)" }}>{g.stockCode && `Stock ${g.stockCode} · `}{sup?.name} · {fmtLocation(g.aisle, g.bay)} · {g.loggedBy}</div>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, flexShrink: 0 }}>
-                <Badge status={g.status} />
-                <GapActions gap={g} onResolve={onResolve} compact />
-              </div>
-            </div>
-          </Card>
-        );
-      })}
-
-
-      <h3 style={{ fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 1, marginTop: 30, marginBottom: 10 }}>Store overview</h3>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 12, marginBottom: 24 }}>
-        {[["Open Gaps", open.length, "var(--info)", false], ["Near Code", urgentCode.length, "var(--orange)", false], ["Credits", fmt$(pendingTotal), "var(--positive)", true], ["Suppliers", suppliers.length, "var(--purple)", false]].map(([l,v,c,small]) => (
-          <Card key={l}><div style={{ fontSize: small ? 20 : 32, fontWeight: 800, color: c, fontFamily: "var(--fd)", lineHeight: 1 }}>{v}</div><div style={{ fontSize: 11, color: "var(--tm)", marginTop: 4, textTransform: "uppercase", letterSpacing: 1, fontFamily: "var(--fm)" }}>{l}</div></Card>
-        ))}
-      </div>
-
-      {previewImage && <Modal title={previewImage.description} onClose={() => setPreviewImage(null)} width={680}>
-        <img src={previewImage.url} alt={`Gap: ${previewImage.description}`} style={{ width: "100%", maxHeight: "70vh", objectFit: "contain", borderRadius: 8 }} />
-      </Modal>}
-
-    </div>
-  );
-}
-
-// ─── GAP WORKFLOW ACTIONS ─────────────────────────────────────────────────────
-// Ordered → "Has the stock arrived?" Yes/No. No → "Has it been re-ordered?"
-// Yes/No, which loops back to the arrival question until Yes confirms arrival.
-function GapActions({ gap, onResolve, compact }) {
-  const [deletionOpen, setDeletionOpen] = useState(false);
-  const btn = compact ? { padding: "4px 10px", fontSize: 11 } : { padding: "5px 12px", fontSize: 12 };
-
-  if (gap.status === "deletion_confirmed" || gap.status === "deletion_followup") return null;
-
-  if (gap.status === "ordered" || gap.status === "awaiting_arrival") {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-end" }}>
-        <span style={{ fontSize: 11, color: "var(--tm)", textAlign: "right" }}>Has the stock arrived?</span>
-        <div style={{ display: "flex", gap: 6 }}>
-          <button onClick={() => onResolve(gap.id, "arrived")} style={{ ...BP, ...btn }}>Arrived</button>
-          <button onClick={() => onResolve(gap.id, "not_arrived")} style={{ ...BS, ...btn }}>Didn't Arrive</button>
-        </div>
-      </div>
-    );
-  }
-
-  if (deletionOpen) {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-        <button onClick={() => { onResolve(gap.id, "deletion_confirmed"); setDeletionOpen(false); }} style={{ background: "var(--purple-bg)", color: "var(--purple)", border: "1px solid var(--purple-border)", borderRadius: 8, ...btn, cursor: "pointer", fontFamily: "var(--fb)" }}>Confirmed</button>
-        <button onClick={() => { onResolve(gap.id, "deletion_followup"); setDeletionOpen(false); }} style={{ background: "var(--orange-bg)", color: "var(--orange)", border: "1px solid var(--orange-border)", borderRadius: 8, ...btn, cursor: "pointer", fontFamily: "var(--fb)" }}>Follow Up</button>
-        <button onClick={() => setDeletionOpen(false)} style={{ ...BS, padding: "4px 10px", fontSize: 11 }}><Icon d={IC.x} size={14} /></button>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <button onClick={() => onResolve(gap.id, "ordered")} style={{ ...BP, ...btn }}>Ordered</button>
-      {gap.status !== "unavailable" && <button onClick={() => onResolve(gap.id, "unavailable")} style={{ ...BS, ...btn }}>Unavailable</button>}
-      {!compact && <button onClick={() => setDeletionOpen(true)} style={{ background: "var(--purple-bg)", color: "var(--purple)", border: "1px solid var(--purple-border)", borderRadius: 8, ...btn, cursor: "pointer", fontFamily: "var(--fb)" }}>Deletion</button>}
-    </div>
-  );
-}
-
-// ─── GAPS VIEW ────────────────────────────────────────────────────────────────
-function GapsView({ gaps, suppliers, onAdd, onResolve, onDelete }) {
-  const [filter, setFilter] = useState("all");
-  const [supFilter, setSupFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [enlargedImage, setEnlargedImage] = useState(null);
-  const filtered = gaps.filter(g => g.status !== "deletion_confirmed" && (filter === "all" || g.status === filter) && (supFilter === "all" || g.supplierId === supFilter) && matchesSearch(search, g.description, g.stockCode, g.notes, g.aisle, suppliers.find(s => s.id === g.supplierId)?.name));
-  const FILTERS = ["all","open","missed","ordered","unavailable","deletion_followup"];
-  return (
-    <div>
-      <div className="list-toolbar"><ListSearch label="Search gaps" placeholder="Search products, suppliers or aisles" value={search} onChange={setSearch} /><button onClick={onAdd} style={{ ...BP, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}><Icon d={IC.plus} size={15} /> Log Gap</button></div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {FILTERS.map(f => <button key={f} onClick={() => setFilter(f)} style={{ ...BS, padding: "6px 14px", fontSize: 12, borderColor: filter === f ? "var(--a)" : "var(--b)", color: filter === f ? "var(--a)" : "var(--tm)" }}>{f === "all" ? "All" : STATUS_META[f]?.label || f}</button>)}
-        </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <select value={supFilter} onChange={e => setSupFilter(e.target.value)} style={{ ...IS, width: "auto", fontSize: 12, padding: "6px 12px" }}><option value="all">All Suppliers</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-        </div>
-      </div>
-      <div className="list-count">{filtered.length} {filtered.length === 1 ? "gap" : "gaps"}</div>
-      {filtered.length === 0 && <div style={{ textAlign: "center", color: "var(--tm)", padding: 40, fontSize: 14 }}>{gaps.length ? "No gaps match your search or filters." : "No gaps logged yet. Use Log Gap to add one."}</div>}
-      {filtered.map(g => {
-        const sup = suppliers.find(s => s.id === g.supplierId);
-        return (
-          <Card key={g.id} style={{ marginBottom: 10, position: "relative" }}>
-            <button onClick={() => onDelete(g.id)} aria-label={`Delete ${g.description}`} title="Delete" style={{ position: "absolute", top: 10, right: 10, background: "none", border: "none", cursor: "pointer", color: "var(--tm)", padding: 4, lineHeight: 0 }}><Icon d={IC.x} size={16} /></button>
-            <div className="list-row" style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
-              {g.imageUrl && (
-                <img src={g.imageUrl} alt="" onClick={() => setEnlargedImage(g.imageUrl)}
-                  style={{ width: 64, height: 64, borderRadius: 8, objectFit: "cover", flexShrink: 0, cursor: "zoom-in" }} />
-              )}
-              <div style={{ flex: 1, minWidth: 0, paddingRight: 24 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}><Dot priority={g.priority} /><span style={{ fontWeight: 700, fontSize: 15, color: "var(--t1)" }}>{g.description}</span><Badge status={g.status} />{g.priority === "high" && <span style={{ fontSize: 10, color: "var(--danger)", fontFamily: "var(--fm)", letterSpacing: 1 }}>HIGH PRIORITY</span>}</div>
-                <div style={{ fontSize: 12, color: "var(--tm)", marginBottom: 6, display: "flex", flexWrap: "wrap", gap: "4px 14px" }}><span>{sup?.name||"—"}</span>{g.stockCode && <span>Stock {g.stockCode}</span>}<span>{fmtLocation(g.aisle, g.bay)}</span><span>{g.loggedBy}</span><span>{fmtDate(g.loggedAt)}</span></div>
-                {g.notes && <div style={{ fontSize: 12, color: "var(--t2)", background: "var(--ib)", borderRadius: 6, padding: "6px 10px" }}>"{g.notes}"</div>}
-                {g.unavailableUntil && <div style={{ fontSize: 11, color: "var(--warning)", marginTop: 4 }}>Expected back: {fmtDate(g.unavailableUntil)}</div>}
-              </div>
-              <div className="list-row-actions" style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0, paddingTop: 26 }}>
-                <GapActions gap={g} onResolve={onResolve} />
-              </div>
-            </div>
-          </Card>
-        );
-      })}
-
-      {enlargedImage && (
-        <div onClick={() => setEnlargedImage(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.88)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", cursor: "zoom-out" }}>
-          <img src={enlargedImage} alt="" onClick={e => e.stopPropagation()}
-            style={{ maxWidth: "90vw", maxHeight: "90vh", borderRadius: 12, objectFit: "contain", boxShadow: "0 8px 40px rgba(0,0,0,0.8)", cursor: "default" }} />
-          <button onClick={() => setEnlargedImage(null)} style={{ position: "absolute", top: 20, right: 20, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.2)", color: "#fff", borderRadius: 8, padding: "8px 16px", cursor: "pointer", fontSize: 14, fontFamily: "var(--fb)" }}>Close</button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── CLOSE TO CODE VIEW ───────────────────────────────────────────────────────
-function CloseToCodeView({ items, suppliers, onAdd, onUpdateStatus, onDelete }) {
-  const [filter, setFilter] = useState("active");
-  const [search, setSearch] = useState("");
-  const sorted = [...items.filter(i => (filter === "all" || i.status === filter) && matchesSearch(search, i.description, i.aisle, i.notes, suppliers.find(s => s.id === i.supplierId)?.name))].sort((a, b) => new Date(a.useByDate) - new Date(b.useByDate));
-  return (
-    <div>
-      <div className="list-toolbar"><ListSearch label="Search near-code items" placeholder="Search products, suppliers or aisles" value={search} onChange={setSearch} /><button onClick={onAdd} style={{ ...BP, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}><Icon d={IC.plus} size={15} /> Add Item</button></div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {["active","all","marked_down","returned","removed"].map(f => <button key={f} onClick={() => setFilter(f)} style={{ ...BS, padding: "6px 14px", fontSize: 12, borderColor: filter === f ? "var(--a)" : "var(--b)", color: filter === f ? "var(--a)" : "var(--tm)" }}>{f === "all" ? "All" : CODE_STATUS_META[f]?.label || f}</button>)}
-        </div>
-      </div>
-      <div className="list-count">{sorted.length} {sorted.length === 1 ? "item" : "items"}</div>
-      {sorted.length === 0 && <div style={{ textAlign: "center", color: "var(--tm)", padding: 40, fontSize: 14 }}>{items.length ? "No items match your search or filters." : "No near-code items yet. Use Add Item to start."}</div>}
-      {sorted.map(item => {
-        const alert = getCodeAlert(item.useByDate); const days = daysUntil(item.useByDate); const sup = suppliers.find(s => s.id === item.supplierId);
-        return (
-          <Card key={item.id} style={{ marginBottom: 10, borderColor: alert ? alert.border : "var(--b)" }}>
-            <div className="list-row" style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                {alert && item.status === "active" && <div style={{ background: alert.bg, border: `1px solid ${alert.border}`, borderRadius: 8, padding: "6px 12px", marginBottom: 10, display: "flex", alignItems: "center", gap: 8 }}><Icon d={IC.bell} size={14} color={alert.color} /><span style={{ fontSize: 12, color: alert.color, fontWeight: 700 }}>{alert.label}</span></div>}
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}><span style={{ fontWeight: 700, fontSize: 15, color: "var(--t1)" }}>{item.description}</span><Badge status={item.status} meta={CODE_STATUS_META} /></div>
-                <div style={{ fontSize: 12, color: "var(--tm)", marginBottom: 6, display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
-                  <span>Use by: <strong style={{ color: days !== null && days <= 7 ? "var(--danger)" : days !== null && days <= 14 ? "var(--warning)" : "var(--t2)" }}>{fmtDate(item.useByDate)}</strong></span>
-                  {days !== null && <span style={{ color: days <= 0 ? "var(--danger)" : days <= 2 ? "var(--danger)" : days <= 7 ? "var(--orange)" : "var(--tm)" }}>{days <= 0 ? "EXPIRED" : `${days} day${days === 1 ? "" : "s"} left`}</span>}
-                  {item.quantity && <span>{item.quantity}</span>}
-                  <span>{fmtLocation(item.aisle, item.bay)}</span>
-                  {sup && <span>{sup.name}</span>}
-                </div>
-                {item.notes && <div style={{ fontSize: 12, color: "var(--t2)", background: "var(--ib)", borderRadius: 6, padding: "6px 10px" }}>"{item.notes}"</div>}
-              </div>
-              <div className="list-row-actions" style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
-                {item.status === "active" && <><button onClick={() => onUpdateStatus(item.id, "marked_down")} style={{ ...BS, padding: "5px 12px", fontSize: 11, whiteSpace: "nowrap" }}>Mark Down</button><button onClick={() => onUpdateStatus(item.id, "returned")} style={{ ...BS, padding: "5px 12px", fontSize: 11 }}>Returned</button><button onClick={() => onUpdateStatus(item.id, "removed")} style={{ background: "var(--orange-bg)", color: "var(--orange)", border: "1px solid var(--orange-border)", borderRadius: 8, padding: "5px 12px", fontSize: 11, cursor: "pointer", fontFamily: "var(--fb)" }}>Remove</button></>}
-                <button onClick={() => onDelete(item.id)} style={{ ...BD, padding: "5px 12px", fontSize: 11 }}>Delete</button>
-              </div>
-            </div>
-          </Card>
-        );
-      })}
-    </div>
-  );
+// A shelf ticket and missing product echo the mark in the navigation.
+function ShelfIllustration() {
+  return <svg aria-hidden="true" className="shelf-art" viewBox="0 0 560 288" fill="none">
+    <defs>
+      <g id="carton">
+        <path fill="currentColor" d="M0 40 18 10V0h53v10l15 30v130H0z"/>
+        <path fill="#103e34" opacity=".2" d="M0 40h31v130H0zM18 10h53l15 30H31z"/>
+        <path stroke="#103e34" strokeWidth="2" d="M18 10h53M0 40l18-30 13 30" opacity=".4"/>
+        <circle cx="59" cy="102" r="21" fill="#fff8d9"/>
+        <path fill="#103e34" d="M59 86q-24 28 0 29 24-1 0-29"/>
+        <path stroke="#103e34" strokeWidth="4" d="M42 140h33m-29 8h25"/>
+      </g>
+      <g id="jar">
+        <rect y="10" width="82" height="113" rx="16" fill="currentColor"/>
+        <rect x="4" width="74" height="17" rx="4" fill="#ffe9a4"/>
+        <path d="M0 42h82v58H0z" fill="#fff6d7"/>
+        <circle cx="41" cy="73" r="17" fill="currentColor"/>
+        <path d="M41 59q-17-1-15-12 13-3 15 12" fill="#103e34"/>
+        <path d="M13 23v85" stroke="#fff" strokeWidth="5" opacity=".24"/>
+      </g>
+    </defs>
+    <use href="#carton" x="6" y="64" color="#89c4ad"/>
+    <use href="#carton" x="102" y="64" color="#d4f57b"/>
+    <rect x="207" y="72" width="100" height="157" rx="12" stroke="#d4f57b" strokeWidth="3" strokeDasharray="7 7"/>
+    <circle cx="257" cy="148" r="23" fill="#d4f57b"/>
+    <path d="M257 136v15m0 9v.1" stroke="#103e34" strokeWidth="5" strokeLinecap="round"/>
+    <use href="#jar" x="326" y="111" color="#f89d59"/>
+    <use href="#jar" x="418" y="111" color="#f68d73"/>
+    <use href="#jar" x="372" y="-16" color="#f6aa44"/>
+    <path d="M0 235h560v15H0z" fill="#aedbc5"/>
+    <path d="M0 250h560v9H0z" fill="#092e29"/>
+    {[42,228,386].map(x => <g transform={"translate(" + x + " 238)"} key={x}>
+      <rect width="59" height="29" rx="3" fill="#fff6d7"/>
+      <path d="M9 8h41M9 14h15M9 20h32" stroke="#22574d" strokeWidth="3"/>
+    </g>)}
+  </svg>;
 }
 
 // ─── CREDIT SECTION ───────────────────────────────────────────────────────────
-function CreditSection({ type, credits, supplierId, onAdd, onUpdateStatus, onDelete }) {
+function CreditSection({ date, type, credits, supplierId, onAdd, onUpdateStatus, onDelete }) {
   const meta = CREDIT_TYPE_META[type];
   const items = credits.filter(c => c.supplierId === supplierId && c.type === type);
   const active = items.filter(c => c.status !== "resolved");
   const resolved = items.filter(c => c.status === "resolved");
+  const [remove, setRemove] = useState(null);
   const [showResolved, setShowResolved] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const pendingTotal = active.filter(c => ["pending","confirmed"].includes(c.status)).reduce((sum, c) => sum + (parseFloat(c.value) || 0), 0);
 
   return (
-    <div style={{ marginBottom: 24 }}>
+    <div className="credit-section" style={{ marginBottom: 24 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: 16 }}>{meta.icon}</span>
+          <Icon d={IC.dollar} size={16} color={meta.color} />
           <span style={{ fontWeight: 700, color: meta.color, fontSize: 14, fontFamily: "var(--fd)" }}>{meta.label}</span>
           {pendingTotal > 0 && <span style={{ background: meta.bg, color: meta.color, border: `1px solid ${meta.border}`, borderRadius: 20, fontSize: 11, fontWeight: 700, padding: "2px 10px", fontFamily: "var(--fm)" }}>{fmt$(pendingTotal)} pending</span>}
         </div>
@@ -667,7 +309,7 @@ function CreditSection({ type, credits, supplierId, onAdd, onUpdateStatus, onDel
       </div>
       {active.length === 0 && <div style={{ fontSize: 13, color: "var(--tm)", padding: "8px 0" }}>No active {meta.label.toLowerCase()} credits.</div>}
       {active.map(c => (
-        <div key={c.id} style={{ background: "var(--ib)", border: "1px solid var(--b)", borderRadius: 10, padding: "12px 14px", marginBottom: 8 }}>
+        <div className="credit-item" key={c.id} style={{ background: "var(--ib)", border: "1px solid var(--b)", borderRadius: 10, padding: "12px 14px", marginBottom: 8 }}>
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 600, color: "var(--t1)", fontSize: 14, marginBottom: 4 }}>{c.description}</div>
@@ -686,7 +328,7 @@ function CreditSection({ type, credits, supplierId, onAdd, onUpdateStatus, onDel
                 {["pending","confirmed"].includes(c.status) && <button onClick={() => onUpdateStatus(c.id, "received")} style={{ ...BP, padding: "3px 8px", fontSize: 11 }}>Received</button>}
                 {["pending","confirmed"].includes(c.status) && <button onClick={() => onUpdateStatus(c.id, "disputed")} style={{ ...BD, padding: "3px 8px", fontSize: 11 }}>Disputed</button>}
                 {["received","disputed"].includes(c.status) && <button onClick={() => onUpdateStatus(c.id, "resolved")} style={{ ...BS, padding: "3px 8px", fontSize: 11 }}>Archive</button>}
-                <button onClick={() => onDelete(c.id)} style={{ ...BD, padding: "3px 8px", fontSize: 11 }}><Icon d={IC.x} size={14} /></button>
+                <button aria-label={"Delete credit for " + c.description} onClick={() => setRemove(c)} style={{ ...BD, padding: "3px 8px", fontSize: 11 }}><Icon d={IC.x} size={14} /></button>
               </div>
             </div>
           </div>
@@ -701,17 +343,19 @@ function CreditSection({ type, credits, supplierId, onAdd, onUpdateStatus, onDel
         <div key={c.id} style={{ background: "var(--ib)", border: "1px solid var(--b)", borderRadius: 10, padding: "10px 14px", marginTop: 6, opacity: 0.5 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <div><div style={{ fontSize: 13, color: "var(--t2)" }}>{c.description}</div><div style={{ fontSize: 11, color: "var(--tm)" }}>{fmtDate(c.dateRaised)} {c.value && `· ${fmt$(c.value)}`}</div></div>
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}><Badge status="resolved" meta={CREDIT_STATUS_META} /><button onClick={() => onDelete(c.id)} style={{ ...BD, padding: "3px 8px", fontSize: 11 }}><Icon d={IC.x} size={14} /></button></div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}><Badge status="resolved" meta={CREDIT_STATUS_META} /><button aria-label={"Delete credit for " + c.description} onClick={() => setRemove(c)} style={{ ...BD, padding: "3px 8px", fontSize: 11 }}><Icon d={IC.x} size={14} /></button></div>
           </div>
         </div>
       ))}
-      {showForm && <CreditForm type={type} onSave={async (data) => { await onAdd(data); setShowForm(false); }} onClose={() => setShowForm(false)} />}
+      {remove && <Confirmation title="Delete credit?" action="Delete credit" onClose={() => setRemove(null)}
+        onConfirm={() => onDelete(remove.id)}>Permanently remove the credit for {remove.description}?</Confirmation>}
+      {showForm && <CreditForm date={date} type={type} onSave={async (data) => { if (await onAdd(data)) setShowForm(false); }} onClose={() => setShowForm(false)} />}
     </div>
   );
 }
 
 // ─── SUPPLIERS VIEW ───────────────────────────────────────────────────────────
-function SuppliersView({ suppliers, gaps, credits, focusId, onFocusHandled, onAdd, onEdit, onDelete, onAddCredit, onUpdateCreditStatus, onDeleteCredit }) {
+function SuppliersView({ date, initialFilter, suppliers, gaps, credits, focusId, onFocusHandled, onAdd, onEdit, onDelete, onAddCredit, onUpdateCreditStatus, onDeleteCredit }) {
   const [expanded, setExpanded] = useState(null);
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState({});
@@ -722,30 +366,36 @@ function SuppliersView({ suppliers, gaps, credits, focusId, onFocusHandled, onAd
     requestAnimationFrame(() => document.getElementById(`supplier-${focusId}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (id) => setExpanded(e => e === id ? null : id);
-  const getTab = (id) => activeTab[id] || "details";
+  const getTab = (id) => activeTab[id] || (dueOnly ? "credits" : "details");
   const setTab = (id, tab) => setActiveTab(t => ({ ...t, [id]: tab }));
-  const today = new Intl.DateTimeFormat("en-AU", { weekday: "long" }).format(new Date());
-  const tmrw  = new Intl.DateTimeFormat("en-AU", { weekday: "long" }).format(new Date(Date.now() + 86400000));
-  const visibleSuppliers = suppliers.filter(s => matchesSearch(search, s.name, s.contact, s.phone, s.visitDay, s.deliveryDay));
+  const [today, tmrw] = visitDays(date);
+  const [dueOnly, setDueOnly] = useState(initialFilter === "credits");
+  const hasCredit = id => credits.some(c => c.supplierId === id && ["pending","confirmed"].includes(c.status));
+  const visibleSuppliers = suppliers.filter(s => (!dueOnly || hasCredit(s.id)) &&
+    matchesSearch(search, s.name, s.contact, s.phone, s.visitDay, s.deliveryDay));
 
   return (
     <div>
       <div className="list-toolbar">
-        <ListSearch label="Search suppliers" placeholder="Search suppliers or reps" value={search} onChange={setSearch} />
-        <button onClick={onAdd} style={{ ...BP, display: "flex", alignItems: "center", gap: 6 }}><Icon d={IC.plus} size={15} /> Add Supplier</button>
+        <ListSearch label="Search suppliers" placeholder="Supplier or rep" value={search} onChange={setSearch} />
+        <button onClick={onAdd} style={{ ...BP, display: "flex", alignItems: "center", gap: 6 }}><Icon d={IC.plus} size={15} /> Add supplier</button>
+      </div>
+      <div className="filters">
+        <button aria-pressed={!dueOnly} onClick={() => setDueOnly(false)}>All suppliers</button>
+        <button aria-pressed={dueOnly} onClick={() => setDueOnly(true)}>Credits due</button>
       </div>
       <div className="list-count">{visibleSuppliers.length} {visibleSuppliers.length === 1 ? "supplier" : "suppliers"}</div>
-      {visibleSuppliers.length === 0 && <div style={{ color: "var(--tm)", fontSize: 14, padding: 20 }}>{suppliers.length ? "No suppliers match your search." : "No suppliers yet. Add your first rep above."}</div>}
+      {visibleSuppliers.length === 0 && <div style={{ color: "var(--tm)", fontSize: 14, padding: 20 }}>{suppliers.length ? "No suppliers match these filters." : "No suppliers yet. Add your first rep above."}</div>}
       {visibleSuppliers.map(s => {
         const isOpen = expanded === s.id;
         const tab = getTab(s.id);
-        const og = gaps.filter(g => g.supplierId === s.id && !RESOLVED_GAP_STATUSES.includes(g.status)).length;
+        const og = gaps.filter(g => g.supplierId === s.id && isActive(g)).length;
         const supCredits = credits.filter(c => c.supplierId === s.id);
         const pendingTotal = supCredits.filter(c => ["pending","confirmed"].includes(c.status)).reduce((sum, c) => sum + (parseFloat(c.value) || 0), 0);
         const repWhen = s.visitDay === today ? "TODAY" : s.visitDay === tmrw ? "TOMORROW" : null;
 
         return (
-          <div key={s.id} id={`supplier-${s.id}`} style={{ marginBottom: 10, scrollMarginTop: 12 }}>
+          <div key={s.id} className="supplier" id={`supplier-${s.id}`} style={{ marginBottom: 10, scrollMarginTop: 12 }}>
             <div role="button" tabIndex={0} aria-expanded={isOpen} aria-label={`${s.name} supplier details`} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(s.id); } }} onClick={() => toggle(s.id)} style={{ background: "var(--c)", border: `1px solid ${isOpen ? "var(--a)" : "var(--b)"}`, borderRadius: isOpen ? "12px 12px 0 0" : 12, padding: "16px 20px", cursor: "pointer", display: "flex", alignItems: "center", gap: 14, transition: "border-color .2s" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -781,13 +431,13 @@ function SuppliersView({ suppliers, gaps, credits, focusId, onFocusHandled, onAd
                   <div style={{ padding: "20px" }}>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 14 }}>
                       {[["Rep Name", s.contact], ["Phone", s.phone], ["Visit Day", s.visitDay], ["Delivery Day", s.deliveryDay], ["Frequency", s.frequency]].map(([l, v]) => v ? (
-                        <div key={l}><div style={{ fontSize: 11, color: "var(--tm)", fontFamily: "var(--fm)", letterSpacing: 1, textTransform: "uppercase", marginBottom: 4 }}>{l}</div><div style={{ fontSize: 14, color: "var(--t1)", fontWeight: 600 }}>{v}</div></div>
+                        <div key={l}><div style={{ fontSize: 11, color: "var(--tm)", fontFamily: "var(--fm)", letterSpacing: 1, textTransform: "uppercase", marginBottom: 4 }}>{l}</div><div style={{ fontSize: 14, color: "var(--t1)", fontWeight: 600 }}>{l === "Phone" ? <a className="link" href={"tel:" + v.replace(/[^+0-9]/g,"")}>{v}</a> : v}</div></div>
                       ) : null)}
                     </div>
                     {og > 0 && (
                       <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--b)" }}>
                         <div style={{ fontSize: 12, color: "var(--tm)", marginBottom: 8 }}>Open gaps for this supplier:</div>
-                        {gaps.filter(g => g.supplierId === s.id && !RESOLVED_GAP_STATUSES.includes(g.status)).map(g => (
+                        {gaps.filter(g => g.supplierId === s.id && isActive(g)).map(g => (
                           <div key={g.id} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><Dot priority={g.priority} /><span style={{ fontSize: 13, color: "var(--t2)", flex: 1 }}>{g.description}</span><span style={{ fontSize: 11, color: "var(--tm)" }}>{fmtLocation(g.aisle, g.bay)}</span><Badge status={g.status} /></div>
                         ))}
                       </div>
@@ -804,7 +454,7 @@ function SuppliersView({ suppliers, gaps, credits, focusId, onFocusHandled, onAd
                       </div>
                     )}
                     {CREDIT_TYPES.map(type => (
-                      <CreditSection key={type} type={type} credits={credits} supplierId={s.id}
+                      <CreditSection date={date} key={type} type={type} credits={credits} supplierId={s.id}
                         onAdd={(data) => onAddCredit({ ...data, supplierId: s.id, type })}
                         onUpdateStatus={onUpdateCreditStatus}
                         onDelete={onDeleteCredit}
@@ -838,9 +488,10 @@ function ReportsView({ gaps, suppliers, credits }) {
   };
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 20 }}>
+      <div className="report-heading"><h2>Supplier performance</h2>
         <button onClick={exportCSV} style={{ ...BS, display: "flex", alignItems: "center", gap: 6 }}><Icon d={IC.dl} size={14} /> Export CSV</button>
       </div>
+      {!rows.length && <div className="panel empty">Add a supplier to see its gap and credit totals here.</div>}
       {rows.map(s => (
         <Card key={s.id} style={{ marginBottom: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
@@ -851,7 +502,8 @@ function ReportsView({ gaps, suppliers, credits }) {
               ))}
             </div>
           </div>
-          <div style={{ marginTop: 10, height: 5, background: "var(--ib)", borderRadius: 3, overflow: "hidden" }}>
+          <div className="report-rate">{s.total ? Math.round(s.ordered * 100 / s.total) + "% ordered" : "No gaps logged"}</div>
+          <div style={{ marginTop: 6, height: 5, background: "var(--ib)", borderRadius: 3, overflow: "hidden" }}>
             <div style={{ height: "100%", width: `${s.total ? (s.ordered/s.total)*100 : 0}%`, background: "var(--positive)", borderRadius: 3 }} />
           </div>
         </Card>
@@ -863,10 +515,12 @@ function ReportsView({ gaps, suppliers, credits }) {
 // ─── SETTINGS VIEW ────────────────────────────────────────────────────────────
 function SettingsView({ settings, depts, onSave, saving, onAddDept, onUpdateDept, onDeleteDept, theme, onThemeChange }) {
   const [f, setF] = useState(settings);
+  const [removeDept, setRemoveDept] = useState(null);
   const [editDept, setEditDept] = useState(null); // null | { id, code, label } | "new"
   const [deptForm, setDeptForm] = useState({ code: "", label: "" });
-  useEffect(() => setF(settings), [settings]);
-  const s = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => { if (!dirty) setF(settings); }, [settings, dirty]);
+  const s = (k, v) => { setDirty(true); setF(p => ({ ...p, [k]: v })); };
 
   const openNewDept = () => { setDeptForm({ code: "", label: "" }); setEditDept("new"); };
   const openEditDept = (d) => { setDeptForm({ code: d.code, label: d.label }); setEditDept(d); };
@@ -878,7 +532,7 @@ function SettingsView({ settings, depts, onSave, saving, onAddDept, onUpdateDept
   };
 
   return (
-    <div style={{ maxWidth: 580 }}>
+    <div className="settings panel">
       <h3 style={{ fontFamily: "var(--fd)", fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 2, marginBottom: 14 }}>Appearance</h3>
       <div role="group" aria-label="Colour theme" style={{ display: "flex", gap: 8, marginBottom: 28 }}>
         {[["light", "Stone & Forest"], ["dark", "Navy & Citrus"]].map(([value, label]) => (
@@ -894,7 +548,7 @@ function SettingsView({ settings, depts, onSave, saving, onAddDept, onUpdateDept
         <Field label="Number of Aisles" hint="Numbered aisles in store"><input style={IS} type="number" min="1" max="50" value={f.numAisles||12} onChange={e => s("numAisles", parseInt(e.target.value)||12)} /></Field>
         <Field label="Number of Bays" hint="Max bays per aisle / department"><input style={IS} type="number" min="1" max="100" value={f.numBays||20} onChange={e => s("numBays", parseInt(e.target.value)||20)} /></Field>
       </div>
-      <button onClick={() => onSave(f)} disabled={saving} style={{ ...BP, display: "flex", alignItems: "center", gap: 8, marginBottom: 32 }}>{saving ? <Spin /> : "Save Settings"}</button>
+      <button onClick={async () => { if (await onSave(f)) setDirty(false); }} disabled={saving} style={{ ...BP, display: "flex", alignItems: "center", gap: 8, marginBottom: 32 }}>{saving ? <Spin /> : "Save Settings"}</button>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
         <h3 style={{ fontFamily: "var(--fd)", fontSize: 13, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 2 }}>Department Codes</h3>
@@ -902,6 +556,8 @@ function SettingsView({ settings, depts, onSave, saving, onAddDept, onUpdateDept
       </div>
       <div style={{ fontSize: 12, color: "var(--tm)", marginBottom: 12 }}>These appear alongside numbered aisles in the location picker.</div>
 
+      {removeDept && <Confirmation title="Delete department?" action="Delete" onClose={() => setRemoveDept(null)}
+        onConfirm={() => onDeleteDept(removeDept.id)}>Remove {removeDept.label} from location choices?</Confirmation>}
       {depts.length === 0 && <div style={{ color: "var(--tm)", fontSize: 13, padding: "12px 0" }}>No departments yet — add your first one above.</div>}
       {depts.map(d => (
         <div key={d.id} style={{ background: "var(--ib)", border: "1px solid var(--b)", borderRadius: 10, padding: "10px 14px", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -919,8 +575,8 @@ function SettingsView({ settings, depts, onSave, saving, onAddDept, onUpdateDept
                 <span style={{ color: "var(--t2)", fontSize: 14 }}>{d.label}</span>
               </div>
               <div style={{ display: "flex", gap: 6 }}>
-                <button onClick={() => openEditDept(d)} style={{ ...BS, padding: "3px 10px", fontSize: 12 }}><Icon d={IC.edit} size={13} /></button>
-                <button onClick={() => onDeleteDept(d.id)} style={{ ...BD, padding: "3px 10px", fontSize: 12 }}><Icon d={IC.trash} size={13} /></button>
+                <button aria-label={"Edit " + d.label} onClick={() => openEditDept(d)} style={{ ...BS, padding: "3px 10px", fontSize: 12 }}><Icon d={IC.edit} size={13} /></button>
+                <button aria-label={"Delete " + d.label} onClick={() => setRemoveDept(d)} style={{ ...BD, padding: "3px 10px", fontSize: 12 }}><Icon d={IC.trash} size={13} /></button>
               </div>
             </>
           )}
@@ -943,7 +599,7 @@ function SettingsView({ settings, depts, onSave, saving, onAddDept, onUpdateDept
 }
 
 // ─── FORMS ────────────────────────────────────────────────────────────────────
-function GapForm({ suppliers, gaps = [], token, numAisles, numBays, depts, onSave, onClose }) {
+function GapForm({ onAddSupplier, suppliers, gaps = [], token, numAisles, numBays, depts, onSave, onClose }) {
   const [f, setF] = useState({ description: "", stockCode: "", supplierId: "", aisle: "", bay: "", priority: "normal", notes: "", imageFile: null, imagePreview: null });
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrMessage, setOcrMessage] = useState("");
@@ -951,6 +607,7 @@ function GapForm({ suppliers, gaps = [], token, numAisles, numBays, depts, onSav
   const [ocrCrop, setOcrCrop] = useState("");
   const [locationCrop, setLocationCrop] = useState("");
   const [saving, setSaving] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
   const cameraRef = useRef(); const uploadRef = useRef(); const scanId = useRef(0);
   const workerRef = useRef(null); const previewUrl = useRef(""); const lookedUp = useRef("");
   const s = (k, v) => setF(p => ({ ...p, [k]: v }));
@@ -985,6 +642,7 @@ function GapForm({ suppliers, gaps = [], token, numAisles, numBays, depts, onSav
   const handlePhoto = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     e.target.value = "";
+    setPhotoError(false);
     const currentScan = ++scanId.current;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = URL.createObjectURL(file);
@@ -1024,40 +682,69 @@ function GapForm({ suppliers, gaps = [], token, numAisles, numBays, depts, onSav
     }
   };
   const save = async () => {
-    if (!f.description || !f.supplierId) return; setSaving(true);
-    let imageUrl = null; if (f.imageFile) imageUrl = await sb.uploadImage(token, f.imageFile);
-    await onSave({ ...f, imageUrl }); setSaving(false);
+    if (!canSave || saving) return;
+    setSaving(true);
+    try {
+      let imageUrl = null;
+      if (f.imageFile) {
+        imageUrl = await sb.uploadImage(token, f.imageFile);
+        if (!imageUrl) { setPhotoError(true); return; }
+      }
+      await onSave({ ...f, imageUrl });
+    } finally { setSaving(false); }
+  };
+  const removeImage = () => {
+    scanId.current++;
+    URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = "";
+    setF(prev => ({ ...prev, imageFile: null, imagePreview: null }));
+    setOcrLoading(false); setOcrMessage(""); setOcrCrop(""); setLocationCrop(""); setOcrText(""); setPhotoError(false);
   };
   const canSave = f.description.trim().length > 0 && f.supplierId;
   return (
-    <Modal title="Log New Gap" onClose={onClose} width={560}>
-      <Field label="Product or shelf-label photo" hint="Printed text is read on your device. Check the suggestion; photos without readable text need a manual description.">
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <button type="button" onClick={() => { getWorker().catch(() => {}); cameraRef.current.click(); }} style={{ ...BS, display: "flex", alignItems: "center", gap: 6 }}><Icon d={IC.cam} size={14} /> Take photo</button>
-          <button type="button" onClick={() => { getWorker().catch(() => {}); uploadRef.current.click(); }} style={BS}>Upload image</button>
+    <Modal title="Log a gap" onClose={onClose} width={560}>
+      <div className="scan">
+        <div className="capture">
+          <button type="button" className="btn soft" onClick={() => { getWorker().catch(() => {}); cameraRef.current.click(); }}><Icon d={IC.cam} /> Take photo</button>
+          <button type="button" className="btn" onClick={() => { getWorker().catch(() => {}); uploadRef.current.click(); }}><Icon d={IC.image} /> Upload</button>
           <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={handlePhoto} />
           <input ref={uploadRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handlePhoto} />
         </div>
-        {f.imagePreview && <img src={f.imagePreview} alt="Selected product or shelf label" style={{ display: "block", marginTop: 10, width: "100%", height: 160, objectFit: "contain", background: "var(--ib)", borderRadius: 8 }} />}
-        {ocrCrop && <div style={{ marginTop: 10, fontSize: 12, color: "var(--t2)" }}>Product-name area (barcode excluded):<img src={ocrCrop} alt="Cropped product-name area sent to the on-device reader" style={{ display: "block", marginTop: 5, width: "100%", maxHeight: 100, objectFit: "contain", background: "var(--ib)" }} /></div>}
-        {locationCrop && <div style={{ marginTop: 8, fontSize: 12, color: "var(--t2)" }}>Aisle-bay area below the printed date:<img src={locationCrop} alt="Cropped aisle and bay numbers from the shelf ticket" style={{ display: "block", marginTop: 5, width: 150, height: 52, objectFit: "contain", background: "var(--ib)" }} /></div>}
-        {ocrMessage && <div role="status" style={{ fontSize: 12, color: ocrLoading ? "var(--t2)" : "var(--positive)", marginTop: 8 }}>{ocrMessage}</div>}
-        {ocrText && <details style={{ marginTop: 8, color: "var(--t2)", fontSize: 12 }}><summary>Show recognised text</summary><div style={{ whiteSpace: "pre-wrap", overflow: "auto", maxHeight: 140, marginTop: 6, padding: 8, background: "var(--ib)", borderRadius: 6 }}>{ocrText}</div></details>}
-      </Field>
-      <Field label="Product Description"><input style={IS} placeholder="e.g. Birds Eye Chicken Nuggets 400g" value={f.description} onChange={e => s("description", e.target.value)} /></Field>
-      <Field label="Stock Code" hint="Short code at the left of the shelf ticket, not the barcode. Check the suggested value."><input style={IS} placeholder="e.g. S346039" maxLength={12} value={f.stockCode} onChange={e => s("stockCode", e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} /></Field>
-      <Field label="Supplier">
-        <select style={IS} value={f.supplierId} onChange={e => s("supplierId", e.target.value)}>
+        {!f.imagePreview && <small>Scan the green ticket or enter the details below.</small>}
+        {f.imagePreview && <div className="capture">
+          <img src={f.imagePreview} alt="Selected shelf label" />
+          <button className="link" onClick={removeImage}>Remove photo</button>
+        </div>}
+        {ocrMessage && <small role="status">{ocrLoading && <Spin />}{ocrMessage}</small>}
+        {(ocrCrop || locationCrop || ocrText) && <details>
+          <summary>Check scanned areas</summary>
+          {ocrCrop && <img src={ocrCrop} alt="Product name" />}
+          {locationCrop && <img src={locationCrop} alt="Aisle and bay" />}
+          {ocrText && <p>{ocrText}</p>}
+        </details>}
+      </div>
+      <div className="product-fields">
+        <Field label="Stock code"><input style={IS} placeholder="S346039" maxLength={12} value={f.stockCode} onChange={e => s("stockCode", e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} /></Field>
+        <Field label="Product description *"><input required style={IS} placeholder="e.g. Chicken nuggets 400g" value={f.description} onChange={e => s("description", e.target.value)} /></Field>
+      </div>
+      {!suppliers.length && <button className="link" onClick={onAddSupplier}>Add your first supplier</button>}
+      <Field label="Supplier *">
+        <select required style={IS} value={f.supplierId} onChange={e => s("supplierId", e.target.value)}>
           <option value="">— Select supplier —</option>
           {suppliers.map(sup => <option key={sup.id} value={sup.id}>{sup.name}</option>)}
         </select>
       </Field>
       <LocationPicker aisle={f.aisle} bay={f.bay} onAisleChange={v => s("aisle", v)} onBayChange={v => s("bay", v)} numAisles={numAisles} numBays={numBays} depts={depts} />
-      <Field label="Priority"><select style={IS} value={f.priority} onChange={e => s("priority", e.target.value)}><option value="normal">Normal</option><option value="high">High Priority</option></select></Field>
-      <Field label="Notes (optional)"><textarea style={{ ...IS, resize: "vertical", minHeight: 60 }} value={f.notes} onChange={e => s("notes", e.target.value)} /></Field>
-      <div style={{ display: "flex", gap: 10 }}>
+      <div className="priority-switch">
+        <span className="field-name">Priority</span>
+        {["normal", "high"].map(level => <button key={level} aria-pressed={f.priority === level}
+          onClick={() => s("priority", level)}>{level === "high" ? "High" : "Normal"}</button>)}
+      </div>
+      <Field label="Notes (optional)"><textarea style={{ ...IS, resize: "vertical", minHeight: 54 }} rows={2} value={f.notes} onChange={e => s("notes", e.target.value)} /></Field>
+      <div className="form-actions">
+        {photoError && <p role="alert">Photo upload failed. Retry or remove the photo to save without it.</p>}
         <button onClick={onClose} style={BS}>Cancel</button>
-        <button onClick={save} disabled={!canSave || saving} style={{ ...BP, display: "flex", alignItems: "center", gap: 8, opacity: canSave ? 1 : 0.5 }}>{saving ? <Spin /> : "Save Gap"}</button>
+        <button onClick={save} disabled={!canSave || saving} className="btn primary">{saving ? "Saving…" : "Save gap"}</button>
       </div>
     </Modal>
   );
@@ -1068,7 +755,7 @@ function CodeForm({ suppliers, numAisles, numBays, depts, onSave, onClose }) {
   const [saving, setSaving] = useState(false); const s = (k, v) => setF(p => ({ ...p, [k]: v }));
   const canSave = f.description.trim().length > 0 && f.useByDate;
   return (
-    <Modal title="Add Close to Code Item" onClose={onClose} width={520}>
+    <Modal title="Add near-code item" onClose={onClose} width={520}>
       <Field label="Product Description"><input style={IS} placeholder="e.g. Pauls Full Cream Milk 2L" value={f.description} onChange={e => s("description", e.target.value)} /></Field>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
         <Field label="Use-By Date" hint="Alerts at 2wk, 1wk, 2 days, day of"><input style={IS} type="date" value={f.useByDate} onChange={e => s("useByDate", e.target.value)} /></Field>
@@ -1085,9 +772,9 @@ function CodeForm({ suppliers, numAisles, numBays, depts, onSave, onClose }) {
   );
 }
 
-function CreditForm({ type, onSave, onClose }) {
+function CreditForm({ date, type, onSave, onClose }) {
   const meta = CREDIT_TYPE_META[type];
-  const [f, setF] = useState({ description: "", quantity: "", value: "", dateRaised: new Date().toISOString().split("T")[0], refNumber: "", notes: "" });
+  const [f, setF] = useState({ description: "", quantity: "", value: "", dateRaised: date, refNumber: "", notes: "" });
   const [saving, setSaving] = useState(false); const s = (k, v) => setF(p => ({ ...p, [k]: v }));
   return (
     <Modal title={`Add ${meta.label} Credit`} onClose={onClose} width={480}>
@@ -1538,8 +1225,7 @@ function TheftChartsTab({ incidents, metric, setMetric, monthTab, setMonthTab })
   );
 }
 
-function TheftIncidentForm({ items, locations, numAisles, numBays, depts, session, onSave, onClose }) {
-  const today = new Date().toISOString().slice(0, 10);
+function TheftIncidentForm({ today, items, locations, numAisles, numBays, depts, session, onSave, onClose }) {
   const [search, setSearch]         = useState("");
   const [selectedItem, setSelected] = useState(null);
   const [showDrop, setShowDrop]     = useState(false);
@@ -1568,18 +1254,18 @@ function TheftIncidentForm({ items, locations, numAisles, numBays, depts, sessio
   const handleSave = async () => {
     if (!selectedItem || !qty) return;
     setSaving(true);
-    await onSave({
+    const saved = await onSave({
       selectedItem, qty: parseInt(qty) || 1, date, aisle, bay, selectedLoc: selectedLoc || null, notes, loggedBy: session.displayName,
     });
     setSaving(false);
-    onClose();
+    if (saved) onClose();
   };
 
   return (
     <Modal title="Log Theft Incident" onClose={onClose}>
       <Field label="Item">
         <div style={{ position: "relative" }}>
-          <input ref={inputRef} style={IS} placeholder="Search or add item..." value={search}
+          <input ref={inputRef} style={IS} aria-label="Item" placeholder="Search or add item..." value={search}
             onChange={e => { setSearch(e.target.value.toUpperCase()); setSelected(null); setShowDrop(true); }}
             onFocus={() => setShowDrop(true)} />
           {showDrop && (search || filteredItems.length > 0) && (
@@ -1624,7 +1310,7 @@ function TheftIncidentForm({ items, locations, numAisles, numBays, depts, sessio
 
       <Field label="Found At" hint="Optional — where theft was detected">
         <div style={{ position: "relative" }}>
-          <input style={IS} placeholder="Search or add location..." value={locSearch}
+          <input style={IS} aria-label="Found at" placeholder="Search or add location..." value={locSearch}
             onChange={e => { setLocSearch(e.target.value); setSelectedLoc(null); setShowLocDrop(true); }}
             onFocus={() => setShowLocDrop(true)} />
           {showLocDrop && (locSearch || filteredLocs.length > 0) && (
@@ -1664,21 +1350,22 @@ function TheftIncidentForm({ items, locations, numAisles, numBays, depts, sessio
 function TheftIncidentsList({ incidents, itemMap, locMap, itemResolvedMap, items, locations,
   statusFilter, setStatusFilter, itemFilter, setItemFilter,
   locationFilter, setLocationFilter, search, setSearch, onDelete }) {
+  const [toRemove, setToRemove] = useState(null);
   const fmtShelf = (aisle, bay) => aisle ? (bay ? `${aisle} · Bay ${bay}` : aisle) : "";
   return (
     <div>
       <div className="list-toolbar"><ListSearch label="Search incidents" placeholder="Search items, locations or notes" value={search} onChange={setSearch} /></div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14, alignItems: "center" }}>
+      <div className="incident-filters">
         {["all","active","resolved"].map(f => (
           <button key={f} onClick={() => setStatusFilter(f)} style={{ ...BS, padding: "5px 14px", fontSize: 12, borderColor: statusFilter === f ? "var(--a)" : "var(--b)", color: statusFilter === f ? "var(--a)" : "var(--tm)" }}>
             {f === "all" ? "All" : f.charAt(0).toUpperCase() + f.slice(1)}
           </button>
         ))}
-        <select value={itemFilter} onChange={e => setItemFilter(e.target.value)} style={{ ...IS, width: "auto", padding: "5px 10px", fontSize: 12, marginLeft: 8 }}>
+        <select aria-label="Filter by item" value={itemFilter} onChange={e => setItemFilter(e.target.value)} style={{ ...IS, width: "auto", padding: "5px 10px", fontSize: 12, marginLeft: 8 }}>
           <option value="">All items</option>
           {items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
         </select>
-        <select value={locationFilter} onChange={e => setLocationFilter(e.target.value)} style={{ ...IS, width: "auto", padding: "5px 10px", fontSize: 12 }}>
+        <select aria-label="Filter by location" value={locationFilter} onChange={e => setLocationFilter(e.target.value)} style={{ ...IS, width: "auto", padding: "5px 10px", fontSize: 12 }}>
           <option value="">All locations</option>
           {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
@@ -1708,6 +1395,8 @@ function TheftIncidentsList({ incidents, itemMap, locMap, itemResolvedMap, items
         <div style={{ color: "var(--tm)", fontSize: 13, padding: "32px 0", textAlign: "center" }}>No incidents match the current filters.</div>
       )}
 
+      {toRemove && <Confirmation title="Delete incident?" action="Delete incident" onClose={() => setToRemove(null)}
+        onConfirm={() => onDelete(toRemove.id)}>Remove the incident for {itemMap[toRemove.itemId] || "this item"} from the log and reports?</Confirmation>}
       {incidents.map(inc => {
         const resolved = itemResolvedMap[inc.itemId];
         return (
@@ -1729,7 +1418,7 @@ function TheftIncidentsList({ incidents, itemMap, locMap, itemResolvedMap, items
                 <span style={{ background: resolved ? "var(--positive-bg)" : "var(--info-bg)", color: resolved ? "var(--positive)" : "var(--info)", border: `1px solid ${resolved ? "var(--positive-border)" : "var(--info-border)"}`, padding: "2px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--fm)", whiteSpace: "nowrap" }}>
                   {resolved ? "Resolved" : "Active"}
                 </span>
-                <button onClick={() => onDelete(inc.id)} style={{ ...BD, padding: "4px 10px", fontSize: 11 }}>
+                <button aria-label="Delete incident" onClick={() => setToRemove(inc)} style={{ ...BD, padding: "4px 10px", fontSize: 11 }}>
                   <Icon d={IC.trash} size={13} />
                 </button>
               </div>
@@ -1789,13 +1478,13 @@ function HighTheftView({ incidents, items, locations, numAisles, numBays, depts,
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
-        <div style={{ fontSize: 13, color: "var(--tm)" }}>Track, analyse, and resolve theft patterns</div>
+        <h2>Incident log</h2>
         <button onClick={onShowForm} style={{ ...BP, display: "flex", alignItems: "center", gap: 6 }}>
           <Icon d={IC.plus} size={14} /> Log Incident
         </button>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, marginBottom: 20 }}>
+      <div className="theft-stats" style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 12, marginBottom: 20 }}>
         <Card><div style={{ fontSize: 10, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>This Week</div><div style={{ fontSize: 28, fontWeight: 700, color: "var(--t1)", lineHeight: 1 }}>{thisWeekCount}</div><div style={{ fontSize: 11, color: "var(--tm)", marginTop: 2 }}>incidents</div></Card>
         <Card><div style={{ fontSize: 10, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Top Item</div><div style={{ fontSize: 14, fontWeight: 700, color: "var(--orange)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{topItem?.name || "—"}</div><div style={{ fontSize: 11, color: "var(--tm)", marginTop: 2 }}>{topItemId ? `${itemCounts[topItemId]} incidents` : "no data"}</div></Card>
         <Card><div style={{ fontSize: 10, color: "var(--tm)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Resolved</div><div style={{ fontSize: 28, fontWeight: 700, color: "var(--positive)", lineHeight: 1 }}>{resolvedCount}</div><div style={{ fontSize: 11, color: "var(--tm)", marginTop: 2 }}>items solved</div></Card>
@@ -1818,29 +1507,6 @@ function HighTheftView({ incidents, items, locations, numAisles, numBays, depts,
 }
 
 // ─── NAV ──────────────────────────────────────────────────────────────────────
-const NAV = [
-  { id: "dashboard", label: "Today", icon: IC.home },
-  { id: "gaps",      label: "Gaps",      icon: IC.gap },
-  { id: "code",      label: "Near Code", icon: IC.code },
-  { id: "suppliers", label: "Suppliers", icon: IC.sup },
-  { id: "reports",   label: "Reports",   icon: IC.report },
-  { id: "theft",     label: "High Theft Items", icon: IC.shield },
-  { id: "settings",  label: "Settings",  icon: IC.cog },
-];
-const NAV_GROUPS = [
-  { label: "Overview", items: ["dashboard"] },
-  { label: "Issues", items: ["gaps", "code", "theft"] },
-  { label: "Manage", items: ["suppliers", "reports"] },
-  { label: "Account", items: ["settings"] },
-];
-const MOBILE_NAV = [
-  { id: "dashboard", label: "Today", icon: IC.home },
-  { id: "issues", label: "Issues", icon: IC.gap },
-  { id: "suppliers", label: "Suppliers", icon: IC.sup },
-  { id: "reports", label: "Reports", icon: IC.report },
-  { id: "settings", label: "Settings", icon: IC.cog },
-];
-
 // ─── ROOT APP ─────────────────────────────────────────────────────────────────
 export default function ShelfAlert() {
   const [theme, setTheme] = useState(() => {
@@ -1854,7 +1520,12 @@ export default function ShelfAlert() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [view, setView] = useState("dashboard");
-  const [mobileMenu, setMobileMenu] = useState(null);
+  const [filter, setFilter] = useState(null);
+  const [focusCode, setFocusCode] = useState(null);
+  const [removeSupplier, setRemoveSupplier] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [readyFor, setReadyFor] = useState(null);
+  const request = useRef(0);
   const [suppliers, setSuppliers] = useState([]);
   const [focusSupId, setFocusSupId] = useState(null);
   const [gaps, setGaps] = useState([]);
@@ -1877,14 +1548,32 @@ export default function ShelfAlert() {
   const [toast, setToast] = useState(null);
   const toast$ = (msg, type = "success") => setToast({ msg, type });
 
+  const navigate = (page, initialFilter = null, focus = null) => {
+    setView(page);
+    setFilter(initialFilter);
+    setFocusSupId(page === "suppliers" ? focus : null);
+    setFocusCode(page === "code" ? focus : null);
+    window.scrollTo(0,0);
+  };
+  const email = session?.email;
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const clock = setInterval(() => setNow(new Date()), 60000);
+    return () => clearInterval(clock);
+  }, []);
+
   const loadAll = useCallback(async () => {
+    if (!email) return;
+    const id = ++request.current;
     setDataLoading(true);
+    setNow(new Date());
+    let failed = false;
     const q = async (table, builder) => {
       try {
         const { data, error } = await builder;
-        if (error) { console.error(`${table}:`, error); return []; }
+        if (error) throw error;
         return data || [];
-      } catch (e) { console.error(`${table} fetch error:`, e); return []; }
+      } catch (e) { console.error(`${table} fetch error:`, e); failed = true; return []; }
     };
     try {
       const [rawGaps, rawSups, rawNotifs, rawSettings, rawCode, rawCredits, rawDepts, rawTheftItems, rawTheftIncidents, rawTheftLocations] = await Promise.all([
@@ -1899,6 +1588,9 @@ export default function ShelfAlert() {
         q("theft_incidents",  supabase.from("theft_incidents").select("*").order("incident_date", { ascending: false })),
         q("theft_locations",  supabase.from("theft_locations").select("*").order("created_at")),
       ]);
+      if (id !== request.current) return;
+      setLoadError(failed);
+      setReadyFor(email);
       setGaps(rawGaps.map(mapGap));
       setSuppliers(rawSups.map(mapSupplier));
       setNotifs(rawNotifs);
@@ -1909,10 +1601,14 @@ export default function ShelfAlert() {
       setTheftIncidents(rawTheftIncidents.map(mapTheftIncident));
       setTheftLocations(rawTheftLocations.map(mapTheftLocation));
       const rs = rawSettings[0];
-      if (rs && !rs.error) setSettings(mapSettings(rs));
-    } catch (e) { console.error("loadAll error:", e); toast$("Failed to load data", "error"); }
-    setDataLoading(false);
-  }, []);
+      if (rs || !failed) setSettings(mapSettings(rs || {}));
+    } catch (e) {
+      console.error("loadAll error:", e);
+      if (id === request.current) setLoadError(true);
+    } finally {
+      if (id === request.current) setDataLoading(false);
+    }
+  }, [email]);
 
   // Official Supabase auth listener — handles token refresh automatically
   useEffect(() => {
@@ -1922,7 +1618,7 @@ export default function ShelfAlert() {
         const saved = loadSession();
         const sess = { token: s.access_token, email: s.user.email, displayName: saved?.displayName || s.user.email.split("@")[0] };
         setSession(sess);
-        loadAll(); // Auto-load on open
+
       }
       setAuthReady(true);
     });
@@ -1933,6 +1629,11 @@ export default function ShelfAlert() {
         const saved = loadSession();
         setSession(prev => ({ token: s.access_token, email: s.user.email, displayName: prev?.displayName || saved?.displayName || s.user.email.split("@")[0] }));
       } else {
+        request.current++;
+        setReadyFor(null);
+        setShowGapForm(false); setShowCodeForm(false); setShowSupForm(false); setShowTheftForm(false);
+        setRemoveSupplier(null); setEditSup(null); setResolveTarget(null);
+        setView("dashboard"); setLoadError(false);
         setSession(null);
         clearSession();
       }
@@ -1943,6 +1644,8 @@ export default function ShelfAlert() {
 
   // Auto-refresh when app comes back into focus or tab becomes visible
   useEffect(() => {
+    if (!email) return;
+    loadAll();
     const onVisible = () => { if (!document.hidden) loadAll(); };
     const onFocus = () => loadAll();
     document.addEventListener("visibilitychange", onVisible);
@@ -1951,8 +1654,7 @@ export default function ShelfAlert() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadAll, email]);
 
   const handleLogin = (s) => { saveSession(s); };  // auth listener sets session automatically
   const handleSignOut = async () => { await sb.signOut(); clearSession(); };
@@ -1962,7 +1664,7 @@ export default function ShelfAlert() {
     const res = await sb.insert("gaps", session.token, body);
     if (res && Array.isArray(res) && res[0]) { setGaps(g => [mapGap(res[0]), ...g]); toast$("Gap logged"); }
     else if (res && res.id) { setGaps(g => [mapGap(res), ...g]); toast$("Gap logged"); }
-    else { toast$("Failed to save gap — check console", "error"); }
+    else { toast$("Couldn’t save the gap. Check your connection and retry.", "error"); return; }
     setShowGapForm(false);
   };
 
@@ -1976,7 +1678,7 @@ export default function ShelfAlert() {
     const res = await sb.update("gaps", session.token, { id: gapId }, { status, unavailable_until: date || null });
     const row = Array.isArray(res) ? res[0] : res;
     if (row?.id) { setGaps(g => g.map(gap => gap.id === gapId ? mapGap(row) : gap)); toast$(`${STATUS_META[status].label}`); }
-    else toast$("Failed to update gap — check console", "error");
+    else { toast$("Couldn’t update the gap. Please retry.", "error"); return; }
     setResolveTarget(null);
   };
   const handleDeleteGap = async (id, msg = "Gap removed") => {
@@ -1990,21 +1692,27 @@ export default function ShelfAlert() {
     const res = await sb.insert("close_to_code", session.token, body);
     const row = Array.isArray(res) ? res[0] : res;
     if (row?.id) { setCodeItems(c => [...c, mapCode(row)].sort((a,b) => new Date(a.useByDate) - new Date(b.useByDate))); toast$("Item added"); }
-    else toast$("Failed to save", "error");
+    else { toast$("Couldn’t save the item. Please retry.", "error"); return; }
     setShowCodeForm(false);
   };
   const handleUpdateCodeStatus = async (id, status) => {
     const res = await sb.update("close_to_code", session.token, { id }, { status });
     const row = Array.isArray(res) ? res[0] : res;
-    if (row?.id) { setCodeItems(c => c.map(i => i.id === id ? mapCode(row) : i)); toast$(`${CODE_STATUS_META[status].label}`); }
+    if (row?.id) { setCodeItems(c => c.map(i => i.id === id ? mapCode(row) : i)); toast$(CODE_STATUS_META[status].label); return true; }
+    toast$("Couldn’t update the item. Please retry.", "error"); return false;
   };
-  const handleDeleteCode = async (id) => { await sb.remove("close_to_code", session.token, { id }); setCodeItems(c => c.filter(i => i.id !== id)); toast$("Item removed"); };
+  const handleDeleteCode = async id => {
+    if (!await sb.remove("close_to_code", session.token, { id })) {
+      toast$("Couldn’t delete the item. Please retry.", "error"); return false;
+    }
+    setCodeItems(c => c.filter(i => i.id !== id)); toast$("Item removed"); return true;
+  };
 
   const handleAddCredit = async (form) => {
     const body = { supplier_id: form.supplierId, type: form.type, description: form.description.trim(), quantity: form.quantity || null, value: form.value ? parseFloat(form.value) : null, date_raised: form.dateRaised, ref_number: form.refNumber || null, notes: form.notes || "", status: "pending", logged_by: session.displayName };
     const res = await sb.insert("supplier_credits", session.token, body);
     const row = Array.isArray(res) ? res[0] : res;
-    if (row?.id) { setCredits(c => [mapCredit(row), ...c]); toast$("Credit logged"); }
+    if (row?.id) { setCredits(c => [mapCredit(row), ...c]); toast$("Credit logged"); return true; }
     else toast$("Failed to save", "error");
   };
   const handleUpdateCreditStatus = async (id, status) => {
@@ -2012,7 +1720,7 @@ export default function ShelfAlert() {
     const row = Array.isArray(res) ? res[0] : res;
     if (row?.id) { setCredits(c => c.map(cr => cr.id === id ? mapCredit(row) : cr)); toast$(`${CREDIT_STATUS_META[status].label}`); }
   };
-  const handleDeleteCredit = async (id) => { await supabase.from("supplier_credits").delete().eq("id", id); setCredits(c => c.filter(cr => cr.id !== id)); toast$("Credit removed"); };
+  const handleDeleteCredit = async (id) => { if (!await sb.remove("supplier_credits", session.token, {id})) { toast$("Couldn’t delete the credit.", "error"); return; } setCredits(c => c.filter(cr => cr.id !== id)); toast$("Credit removed"); };
 
   const handleSaveSup = async (form) => {
     const body = { name: form.name.trim(), contact: form.contact || "", phone: form.phone || "", visit_day: form.visitDay, delivery_day: form.deliveryDay || null, frequency: form.frequency };
@@ -2020,27 +1728,32 @@ export default function ShelfAlert() {
       const res = await sb.update("suppliers", session.token, { id: editSup.id }, body);
       const row = Array.isArray(res) ? res[0] : res;
       if (row?.id) { setSuppliers(s => s.map(sup => sup.id === editSup.id ? mapSupplier(row) : sup)); toast$("Supplier updated"); }
-      else toast$("Failed to update", "error");
+      else { toast$("Couldn’t update the supplier. Please retry.", "error"); return; }
     } else {
       const res = await sb.insert("suppliers", session.token, body);
       const row = Array.isArray(res) ? res[0] : res;
       if (row?.id) { setSuppliers(s => [...s, mapSupplier(row)].sort((a,b) => a.name.localeCompare(b.name))); toast$("Supplier added"); }
-      else toast$("Failed to save — check Supabase connection", "error");
+      else { toast$("Couldn’t save the supplier. Please retry.", "error"); return; }
     }
     setEditSup(null); setShowSupForm(false);
   };
-  const handleDeleteSup = async (id) => { await supabase.from("suppliers").delete().eq("id", id); setSuppliers(s => s.filter(sup => sup.id !== id)); toast$("Supplier removed"); };
+  const handleDeleteSup = async (id) => { if (!await sb.remove("suppliers", session.token, {id})) { toast$("Couldn’t delete supplier.", "error"); return; } setSuppliers(s => s.filter(sup => sup.id !== id)); toast$("Supplier removed"); };
 
   const handleSaveSettings = async (form) => {
     setSaving(true);
     const body = { store_name: form.storeName, store_email: form.storeEmail, timezone: form.timezone, notif_time: form.notifTime, num_aisles: form.numAisles, num_bays: form.numBays };
-    if (form.id) {
-      await supabase.from("store_settings").update(body).eq("id", form.id);
-    } else {
-      const { data } = await supabase.from("store_settings").insert(body).select().single();
-      if (data?.id) form = { ...form, id: data.id };
-    }
-    setSettings(form); toast$("Settings saved"); setSaving(false);
+    try {
+      const result = form.id
+        ? await supabase.from("store_settings").update(body).eq("id", form.id)
+        : await supabase.from("store_settings").insert(body).select().single();
+      if (result.error || (!form.id && !result.data?.id)) throw new Error("Save failed");
+      setSettings({ ...form, id: form.id || result.data.id });
+      toast$("Settings saved");
+      return true;
+    } catch {
+      toast$("Couldn’t save settings. Please retry.", "error");
+      return false;
+    } finally { setSaving(false); }
   };
 
   const handleAddDept = async (dept) => {
@@ -2058,7 +1771,7 @@ export default function ShelfAlert() {
     if (data) { setDepts(d => d.map(dp => dp.id === id ? mapDept(data) : dp)); toast$("Department updated"); }
   };
   const handleDeleteDept = async (id) => {
-    await supabase.from("departments").delete().eq("id", id);
+    if (!await sb.remove("departments", session.token, {id})) { toast$("Couldn’t delete department.", "error"); return; }
     setDepts(d => d.filter(dp => dp.id !== id));
     toast$("Department removed");
   };
@@ -2082,7 +1795,7 @@ export default function ShelfAlert() {
     const res = await supabase.from("theft_incidents").insert(body).select().single();
     if (res.error || !res.data) { toast$("Failed to log incident", "error"); return; }
     setTheftIncidents(prev => [mapTheftIncident(res.data), ...prev]);
-    toast$("Incident logged");
+    toast$("Incident logged"); return true;
   };
 
   const handleToggleTheftItemResolved = async (id, resolved) => {
@@ -2122,168 +1835,57 @@ export default function ShelfAlert() {
   };
 
   const handleDismissNotif = async (id) => {
-    await sb.update("notifications", session.token, { id }, { read: true });
+    if (!await sb.update("notifications", session.token, { id }, { read: true })) {
+      toast$("Couldn’t dismiss alert. Please retry.", "error"); return;
+    }
     setNotifs(n => n.filter(notif => notif.id !== id));
   };
 
-  if (!authReady) return (<><style>{CSS}</style><div style={{ minHeight: "100vh", background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ width: 24, height: 24, border: "2px solid var(--b)", borderTopColor: "var(--a)", borderRadius: "50%", animation: "spin .7s linear infinite" }} /></div></>);
-  if (!session) return (<><style>{CSS}</style><LoginScreen onLogin={handleLogin} /></>);
+  if (!authReady) return <div className="loading"><Spin /></div>;
+  if (!session) return <LoginScreen onLogin={handleLogin} />;
+  if (readyFor !== email) return <div className="loading">
+    {loadError ? <button className="btn" onClick={loadAll}>Couldn’t load your store. Retry</button> : <Spin />}
+  </div>;
 
-  const urgentCodeCount = codeItems.filter(c => c.status === "active" && getCodeAlert(c.useByDate)).length;
-  const openGapCount = gaps.filter(g => !RESOLVED_GAP_STATUSES.includes(g.status)).length;
-  const unread = notifs.filter(n => !n.read).length;
-  const totalAlerts = unread + urgentCodeCount;
-
+  const date = storeDate(settings.timezone, now);
+  const alerts = codeItems.filter(c => c.status === "active" && codeAlert(c.useByDate,date))
+    .sort((a,b) => a.useByDate.localeCompare(b.useByDate));
+  const actions = {
+    gap: () => setShowGapForm(true), code: () => setShowCodeForm(true), theft: () => setShowTheftForm(true)
+  };
   return (
     <>
-      <style>{CSS}</style>
-      <div style={{ minHeight: "100vh", background: "var(--bg)", display: "flex", fontFamily: "var(--fb)" }}>
-        <aside style={{ width: 220, background: "var(--s)", borderRight: "1px solid var(--b)", display: "flex", flexDirection: "column", position: "fixed", top: 0, bottom: 0, left: 0, zIndex: 100, overflowY: "auto" }}>
-          <div style={{ padding: "24px 20px 16px" }}>
-            <div style={{ fontFamily: "var(--fd)", fontSize: 22, fontWeight: 900, color: "var(--a)", letterSpacing: -0.5, marginBottom: 2 }}>ShelfAlert</div>
-            <div style={{ fontSize: 11, color: "var(--tm)", letterSpacing: 1, fontFamily: "var(--fm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(settings.storeName || "YOUR STORE").toUpperCase()}</div>
-          </div>
-          <nav aria-label="Main navigation" style={{ flex: 1, padding: "8px 12px" }}>
-            {NAV_GROUPS.map(group => (
-              <div key={group.label} style={{ marginBottom: 16 }}>
-                <div style={{ padding: "6px 12px", color: "var(--tm)", fontSize: 11, fontWeight: 700, letterSpacing: .8, textTransform: "uppercase" }}>{group.label}</div>
-                {group.items.map(id => {
-                  const n = NAV.find(item => item.id === id);
-                  return <button key={id} onClick={() => setView(id)} aria-current={view === id ? "page" : undefined} style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 8, border: "none", background: view === id ? "var(--ad)" : "transparent", color: view === id ? "var(--a)" : "var(--t2)", cursor: "pointer", fontSize: 14, fontFamily: "var(--fb)", fontWeight: view === id ? 700 : 400, marginBottom: 2, textAlign: "left" }}>
-                    <Icon d={n.icon} size={17} />{n.label}
-                    {id === "dashboard" && totalAlerts > 0 && <span style={{ marginLeft: "auto", background: "var(--badge-danger)", color: "#fff", borderRadius: 10, fontSize: 10, fontWeight: 700, padding: "1px 6px" }}>{totalAlerts}</span>}
-                    {id === "gaps" && openGapCount > 0 && <span style={{ marginLeft: "auto", background: "var(--badge-info)", color: "#fff", borderRadius: 10, fontSize: 10, fontWeight: 700, padding: "1px 6px" }}>{openGapCount}</span>}
-                    {id === "code" && urgentCodeCount > 0 && <span style={{ marginLeft: "auto", background: "var(--badge-orange)", color: "#fff", borderRadius: 10, fontSize: 10, fontWeight: 700, padding: "1px 6px" }}>{urgentCodeCount}</span>}
-                  </button>;
-                })}
-              </div>
-            ))}
-          </nav>
-          <div style={{ padding: "12px 20px", borderTop: "1px solid var(--b)" }}>
-            <div style={{ fontSize: 11, color: "var(--tm)", marginBottom: 2 }}>Signed in as</div>
-            <div style={{ fontSize: 13, color: "var(--t2)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{session.displayName}</div>
-            <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-              <button onClick={() => loadAll()} style={{ ...BS, padding: "5px 10px", fontSize: 11, display: "flex", alignItems: "center", gap: 4 }} title="Refresh"><Icon d={IC.ref} size={12} /></button>
-              <button onClick={handleSignOut} style={{ ...BS, padding: "5px 10px", fontSize: 11, display: "flex", alignItems: "center", gap: 4 }}><Icon d={IC.out} size={12} /> Sign out</button>
-            </div>
-          </div>
-        </aside>
-
-        <main style={{ marginLeft: 220, flex: 1, padding: "28px 28px 80px", maxWidth: "calc(100vw - 220px)" }}>
-          <div style={{ maxWidth: 920, margin: "0 auto" }}>
-            <div style={{ marginBottom: 24, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <h1 style={{ fontFamily: "var(--fd)", fontSize: 26, fontWeight: 900, color: "var(--t1)", letterSpacing: -0.5, margin: 0 }}>{NAV.find(n => n.id === view)?.label}</h1>
-                <div style={{ fontSize: 12, color: "var(--tm)", marginTop: 3, fontFamily: "var(--fm)" }}>{new Date().toLocaleDateString("en-AU", { timeZone: settings.timezone, weekday: "long", day: "numeric", month: "long", year: "numeric" })} · {settings.timezone}</div>
-              </div>
-              {dataLoading && <Spin />}
-            </div>
-            {view === "dashboard" && <Dashboard gaps={gaps} suppliers={suppliers} codeItems={codeItems} credits={credits} notifs={notifs} onResolve={handleResolve} onDismissNotif={handleDismissNotif} onLogGap={() => setShowGapForm(true)} onAddCode={() => setShowCodeForm(true)} onAddTheft={() => setShowTheftForm(true)} onViewGaps={() => setView("gaps")} onViewSupplier={id => { setFocusSupId(id); setView("suppliers"); }} timezone={settings.timezone} />}
-            {view === "gaps"      && <GapsView gaps={gaps} suppliers={suppliers} onAdd={() => setShowGapForm(true)} onResolve={handleResolve} onDelete={handleDeleteGap} />}
-            {view === "code"      && <CloseToCodeView items={codeItems} suppliers={suppliers} onAdd={() => setShowCodeForm(true)} onUpdateStatus={handleUpdateCodeStatus} onDelete={handleDeleteCode} />}
-            {view === "suppliers" && <SuppliersView suppliers={suppliers} gaps={gaps} credits={credits} focusId={focusSupId} onFocusHandled={() => setFocusSupId(null)} onAdd={() => { setEditSup(null); setShowSupForm(true); }} onEdit={s => { setEditSup(s); setShowSupForm(true); }} onDelete={handleDeleteSup} onAddCredit={handleAddCredit} onUpdateCreditStatus={handleUpdateCreditStatus} onDeleteCredit={handleDeleteCredit} />}
+      <Shell view={view} navigate={navigate} store={settings.storeName} date={date}
+        user={session.displayName} onSignOut={handleSignOut} refresh={loadAll} loading={dataLoading}
+        theme={theme} toggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        openCount={gaps.filter(isActive).length} alerts={alerts} actions={actions}>
+        {loadError && <div className="notice danger" role="alert">
+          <span>Some store data couldn’t load. Counts may be incomplete.</span>
+          <button className="btn" onClick={loadAll} disabled={dataLoading}>Retry</button>
+        </div>}
+        {view === "dashboard" && <Dashboard gaps={gaps} suppliers={suppliers} alerts={alerts}
+          date={date} depts={depts} credits={credits} notifs={notifs} onResolve={handleResolve}
+          onDismissNotif={handleDismissNotif} navigate={navigate} />}
+        {view === "gaps" && <GapsView gaps={gaps} suppliers={suppliers} depts={depts} initialFilter={filter}
+          onAdd={actions.gap} onResolve={handleResolve} onDelete={handleDeleteGap} />}
+        {view === "code" && <CloseToCodeView items={codeItems} suppliers={suppliers} depts={depts}
+          onAdd={actions.code} onUpdateStatus={handleUpdateCodeStatus} onDelete={handleDeleteCode}
+          date={date} initialFilter={filter} focusId={focusCode} />}
+            {view === "suppliers" && <SuppliersView date={date} initialFilter={filter} suppliers={suppliers} gaps={gaps} credits={credits} focusId={focusSupId} onFocusHandled={() => setFocusSupId(null)} onAdd={() => { setEditSup(null); setShowSupForm(true); }} onEdit={s => { setEditSup(s); setShowSupForm(true); }} onDelete={id => setRemoveSupplier(suppliers.find(s => s.id === id))} onAddCredit={handleAddCredit} onUpdateCreditStatus={handleUpdateCreditStatus} onDeleteCredit={handleDeleteCredit} />}
             {view === "reports"   && <ReportsView gaps={gaps} suppliers={suppliers} credits={credits} />}
             {view === "settings"  && <SettingsView settings={settings} depts={depts} onSave={handleSaveSettings} saving={saving} onAddDept={handleAddDept} onUpdateDept={handleUpdateDept} onDeleteDept={handleDeleteDept} theme={theme} onThemeChange={setTheme} />}
             {view === "theft"     && <HighTheftView incidents={theftIncidents} items={theftItems} locations={theftLocations} numAisles={settings.numAisles} numBays={settings.numBays} depts={depts} session={session} onShowForm={() => setShowTheftForm(true)} onAddIncident={handleAddTheftIncident} onAddItem={handleAddTheftItem} onToggleResolved={handleToggleTheftItemResolved} onDeleteIncident={handleDeleteTheftIncident} onAddLocation={handleAddTheftLocation} onDeleteLocation={handleDeleteTheftLocation} />}
-          </div>
-        </main>
-      </div>
-
-      <div className="mobile-header">
-        <div style={{ fontFamily: "var(--fd)", fontSize: 18, fontWeight: 900, color: "var(--a)" }}>ShelfAlert</div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {dataLoading && <Spin />}
-          <button onClick={() => loadAll()} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--tm)", padding: 4 }}><Icon d={IC.ref} size={18} /></button>
-          <button onClick={handleSignOut} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--tm)", padding: 4 }}><Icon d={IC.out} size={18} /></button>
-        </div>
-      </div>
-
-      {mobileMenu && <>
-        <button className="mobile-menu-scrim" type="button" aria-label="Close menu" onClick={() => setMobileMenu(null)} />
-        <div className="mobile-menu-panel" role="menu" aria-label="Issues">
-          <div style={{ fontWeight: 700, padding: "4px 12px 10px", color: "var(--t1)" }}>Issues</div>
-          {["gaps", "code", "theft"].map(id => {
-            const item = NAV.find(n => n.id === id);
-            return <button key={id} type="button" role="menuitem" onClick={() => { setView(id); setMobileMenu(null); }} style={{ ...BS, display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", border: "none", color: view === id ? "var(--a)" : "var(--t1)", padding: "12px" }}><Icon d={item.icon} size={18} />{item.label}</button>;
-          })}
-        </div>
-      </>}
-      <nav className="mobile-nav" aria-label="Mobile navigation">
-        {MOBILE_NAV.map(n => {
-          const active = n.id === "issues" ? ["gaps", "code", "theft"].includes(view) : view === n.id;
-          return <button key={n.id} type="button" onClick={() => n.id === "issues" ? setMobileMenu(m => m === n.id ? null : n.id) : (setView(n.id), setMobileMenu(null))} aria-current={active ? "page" : undefined} aria-expanded={n.id === "issues" ? mobileMenu === n.id : undefined} className={`mobile-nav-btn${active ? " active" : ""}`}>
-            <Icon d={n.icon} size={20} color={active ? "var(--a)" : "var(--tm)"} />
-            <span style={{ fontSize: 11, marginTop: 3, fontFamily: "var(--fb)" }}>{n.label}</span>
-            {n.id === "dashboard" && totalAlerts > 0 && <span style={{ position: "absolute", top: 3, right: "28%", background: "var(--badge-danger)", color: "#fff", borderRadius: 10, fontSize: 9, fontWeight: 700, padding: "1px 5px" }}>{totalAlerts}</span>}
-            {n.id === "issues" && openGapCount + urgentCodeCount > 0 && <span style={{ position: "absolute", top: 3, right: "28%", background: "var(--badge-info)", color: "#fff", borderRadius: 10, fontSize: 9, fontWeight: 700, padding: "1px 5px" }}>{openGapCount + urgentCodeCount}</span>}
-          </button>;
-        })}
-      </nav>
-
-      {showGapForm  && <GapForm suppliers={suppliers} gaps={gaps} token={session.token} numAisles={settings.numAisles} numBays={settings.numBays} depts={depts} onSave={handleAddGap} onClose={() => setShowGapForm(false)} />}
+      </Shell>
+      {removeSupplier && <Confirmation title="Delete supplier?" action="Delete supplier"
+        onClose={() => setRemoveSupplier(null)} onConfirm={() => handleDeleteSup(removeSupplier.id)}>
+        Delete {removeSupplier.name} from your store? This cannot be undone.
+      </Confirmation>}
+      {showGapForm  && <GapForm onAddSupplier={() => { setEditSup(null); setShowSupForm(true); }} suppliers={suppliers} gaps={gaps} token={session.token} numAisles={settings.numAisles} numBays={settings.numBays} depts={depts} onSave={handleAddGap} onClose={() => setShowGapForm(false)} />}
       {showCodeForm && <CodeForm suppliers={suppliers} numAisles={settings.numAisles} numBays={settings.numBays} depts={depts} onSave={handleAddCode} onClose={() => setShowCodeForm(false)} />}
       {showSupForm  && <SupplierForm supplier={editSup} onSave={handleSaveSup} onClose={() => { setShowSupForm(false); setEditSup(null); }} />}
       {resolveTarget && <ResolveModal gapId={resolveTarget.gapId} status={resolveTarget.status} onConfirm={handleResolveConfirm} onClose={() => setResolveTarget(null)} />}
-      {showTheftForm && <TheftIncidentForm items={theftItems} locations={theftLocations} numAisles={settings.numAisles} numBays={settings.numBays} depts={depts} session={session} onSave={handleAddTheftIncident} onClose={() => setShowTheftForm(false)} />}
-      {toast && <Toast msg={toast.msg} type={toast.type} onDone={() => setToast(null)} />}
+      {showTheftForm && <TheftIncidentForm today={date} items={theftItems} locations={theftLocations} numAisles={settings.numAisles} numBays={settings.numBays} depts={depts} session={session} onSave={handleAddTheftIncident} onClose={() => setShowTheftForm(false)} />}
+      {toast && <Toast key={toast.msg} msg={toast.msg} type={toast.type} onDone={() => setToast(null)} />}
     </>
   );
 }
-
-const CSS = `
-  @import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&display=swap');
-  :root{--on-a:#ffffff;--badge-danger:#b23b38;--badge-info:#28689a;--badge-orange:#b45716;--bg:#f7f7f2;--s:#ffffff;--c:#ffffff;--b:#dce3dc;--ib:#f3f6f2;--a:#28745b;--ad:#e7f2eb;--t1:#24302b;--t2:#526159;--tm:#69786e;--fd:'Atkinson Hyperlegible Next',sans-serif;--fb:'Atkinson Hyperlegible Next',sans-serif;--fm:'Atkinson Hyperlegible Next',sans-serif;--positive:#28745b;--positive-bg:#e7f2eb;--positive-border:#b7dbc6;--danger:#b23b38;--danger-bg:#fbeceb;--danger-border:#e8b7b4;--orange:#b45716;--orange-bg:#fff0e4;--orange-border:#e9c2a2;--warning:#956100;--warning-bg:#fff4d9;--warning-border:#e6d09a;--info:#28689a;--info-bg:#eaf2f9;--info-border:#b8d4e8;--purple:#70549a;--purple-bg:#f2ebf9;--purple-border:#d8c6eb;}
-  :root[data-theme='dark']{--on-a:#202738;--badge-danger:#aa4949;--badge-info:#376c9b;--badge-orange:#a45b39;--bg:#172536;--s:#1e2e42;--c:#25374a;--b:#3d5267;--ib:#1b2b3d;--a:#e2c76c;--ad:#413f2e;--t1:#f4f5f0;--t2:#c9d4df;--tm:#aabccd;--positive:#94d0bd;--positive-bg:#27413f;--positive-border:#466e67;--danger:#ffb1ad;--danger-bg:#4c333e;--danger-border:#845362;--orange:#ffbd97;--orange-bg:#4e3b38;--orange-border:#805a51;--warning:#f3d987;--warning-bg:#484234;--warning-border:#77694a;--info:#a9d0f3;--info-bg:#283e59;--info-border:#4a7090;--purple:#ddc3f1;--purple-bg:#3d3854;--purple-border:#655a82;}
-  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
-  body{background:var(--bg);color:var(--t1);}
-  input,select,textarea{color-scheme:light;transition:border-color .2s;}
-  :root[data-theme='dark'] input,:root[data-theme='dark'] select,:root[data-theme='dark'] textarea{color-scheme:dark;}
-  input:focus,select:focus,textarea:focus{border-color:var(--a)!important;outline:none;}
-  .list-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
-  .list-search{flex:1;min-width:0;max-width:420px;}
-  .list-count{color:var(--tm);font-size:12px;margin:0 0 10px;}
-  ::-webkit-scrollbar{width:6px;height:6px;}::-webkit-scrollbar-track{background:transparent;}::-webkit-scrollbar-thumb{background:var(--b);border-radius:3px;}
-  @keyframes spin{to{transform:rotate(360deg);}}
-  .mobile-header{display:none;}.mobile-nav{display:none;}
-  @media print{
-    body > div > aside,
-    body > div > main > div > div:first-child,
-    .mobile-header,.mobile-nav,
-    button,select,input { display: none !important; }
-    body > div > main { margin-left: 0 !important; max-width: 100% !important; padding: 0 !important; }
-    #theft-print-report { display: block !important; }
-    #theft-print-report table { width: 100%; border-collapse: collapse; font-size: 11px; }
-    #theft-print-report th { background: #f0f0f0; text-align: left; padding: 6px 8px; border-bottom: 2px solid #ccc; }
-    #theft-print-report td { padding: 5px 8px; border-bottom: 1px solid #eee; }
-    #theft-print-report .print-stat { display: inline-block; border: 1px solid #ccc; border-radius: 6px; padding: 8px 16px; margin-right: 12px; margin-bottom: 12px; }
-  }
-  @media(max-width:900px){
-    aside{display:none!important;}
-    main{margin-left:0!important;max-width:100vw!important;min-width:0;padding:70px 20px calc(96px + env(safe-area-inset-bottom))!important;}
-    .mobile-header{display:flex!important;position:fixed;top:0;left:0;right:0;height:56px;background:var(--s);border-bottom:1px solid var(--b);padding:0 16px;align-items:center;justify-content:space-between;z-index:200;}
-    .mobile-nav{display:flex!important;position:fixed!important;bottom:0!important;left:0;right:0;background:var(--s);border-top:1px solid var(--b);z-index:200;padding-bottom:env(safe-area-inset-bottom);transform:translateZ(0);will-change:transform;}
-    .mobile-nav-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;background:none;border:none;cursor:pointer;color:var(--tm);font-family:var(--fb);position:relative;padding:8px 0;min-height:56px;transition:color .15s;}
-    .mobile-nav-btn.active{color:var(--a);}
-    .mobile-nav-btn.active::before{content:'';position:absolute;top:0;left:20%;right:20%;height:2px;background:var(--a);border-radius:0 0 2px 2px;}
-    .mobile-menu-scrim{position:fixed;inset:0;background:rgba(0,0,0,.22);border:0;z-index:198;cursor:pointer;}
-    .mobile-menu-panel{position:fixed;bottom:calc(64px + env(safe-area-inset-bottom));left:12px;right:12px;background:var(--s);border:1px solid var(--b);border-radius:14px;padding:12px;z-index:201;box-shadow:0 14px 40px rgba(0,0,0,.2);}
-  }
-  @media(max-width:680px){
-    .list-toolbar{align-items:stretch;flex-wrap:wrap;}
-    .list-search{max-width:none;flex-basis:100%;}
-    .list-row{flex-wrap:wrap;}
-    .list-row-actions{width:100%;flex-direction:row!important;flex-wrap:wrap;justify-content:flex-start;}
-    .list-row-actions button{min-height:36px;}
-    main{padding:70px 14px calc(96px + env(safe-area-inset-bottom))!important;}
-    .supplier-tabs{flex-wrap:wrap;padding:0 10px!important;}
-    .supplier-tabs > button{padding:12px 8px!important;}
-    .supplier-tabs > div:last-child{width:100%;justify-content:flex-end;padding:0 0 10px!important;}
-    .modal-backdrop{padding:8px!important;}
-    .modal-dialog{max-height:calc(100dvh - 16px)!important;}
-    .modal-heading{padding:14px 16px!important;}
-    .modal-body{padding:16px!important;}
-  }
-  @media(max-width:380px){
-    .location-grid{grid-template-columns:1fr!important;gap:0!important;}
-  }
-`;
