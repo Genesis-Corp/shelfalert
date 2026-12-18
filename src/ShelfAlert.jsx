@@ -117,9 +117,9 @@ const fmt$ = (v) => v ? `$${parseFloat(v).toFixed(2)}` : "—";
 
 // ─── MAPPERS ──────────────────────────────────────────────────────────────────
 const mapGap = (g) => ({
-  id: g.id, supplierId: g.supplier_id, description: g.description, stockCode: decodeGapNotes(g.notes).stockCode,
+  id: g.id, supplierId: g.supplier_id, description: g.description, stockCode: decodeGapNotes(g.notes || "").stockCode,
   aisle: g.aisle, bay: g.bay, priority: g.priority, status: g.status,
-  notes: decodeGapNotes(g.notes).notes, imageUrl: g.image_url, unavailableUntil: g.unavailable_until,
+  notes: decodeGapNotes(g.notes || "").notes, imageUrl: g.image_url, unavailableUntil: g.unavailable_until,
   loggedBy: g.logged_by, loggedAt: g.logged_at,
 });
 const mapSupplier = (s) => ({
@@ -599,8 +599,12 @@ function SettingsView({ settings, depts, onSave, saving, onAddDept, onUpdateDept
 }
 
 // ─── FORMS ────────────────────────────────────────────────────────────────────
+const emptyGap = { description: "", stockCode: "", supplierId: "", aisle: "", bay: "", priority: "normal", notes: "", imageFile: null, imagePreview: null };
+
 function GapForm({ onAddSupplier, suppliers, gaps = [], token, numAisles, numBays, depts, onSave, onClose }) {
-  const [f, setF] = useState({ description: "", stockCode: "", supplierId: "", aisle: "", bay: "", priority: "normal", notes: "", imageFile: null, imagePreview: null });
+  const [f, setF] = useState(emptyGap);
+  const start = useRef(null);
+  const uploaded = useRef(null);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrMessage, setOcrMessage] = useState("");
   const [ocrText, setOcrText] = useState("");
@@ -643,6 +647,7 @@ function GapForm({ onAddSupplier, suppliers, gaps = [], token, numAisles, numBay
     const file = e.target.files?.[0]; if (!file) return;
     e.target.value = "";
     setPhotoError(false);
+    uploaded.current = null;
     const currentScan = ++scanId.current;
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = URL.createObjectURL(file);
@@ -681,29 +686,39 @@ function GapForm({ onAddSupplier, suppliers, gaps = [], token, numAisles, numBay
       if (scanId.current === currentScan) setOcrLoading(false);
     }
   };
-  const save = async () => {
+  const save = async (another = false) => {
     if (!canSave || saving) return;
     setSaving(true);
     try {
       let imageUrl = null;
       if (f.imageFile) {
-        imageUrl = await sb.uploadImage(token, f.imageFile);
+        imageUrl = uploaded.current || await sb.uploadImage(token, f.imageFile);
         if (!imageUrl) { setPhotoError(true); return; }
+        uploaded.current = imageUrl;
+        setPhotoError(false);
       }
-      await onSave({ ...f, imageUrl });
+      if (!await onSave({ ...f, imageUrl })) return;
+      if (!another) { onClose(); return; }
+      removeImage();
+      lookedUp.current = "";
+      setF({ ...emptyGap, aisle: f.aisle });
+      start.current?.closest(".modal-dialog")?.scrollTo(0,0);
+      start.current?.focus({ preventScroll:true });
     } finally { setSaving(false); }
   };
   const removeImage = () => {
     scanId.current++;
     URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = "";
+    uploaded.current = null;
     setF(prev => ({ ...prev, imageFile: null, imagePreview: null }));
     setOcrLoading(false); setOcrMessage(""); setOcrCrop(""); setLocationCrop(""); setOcrText(""); setPhotoError(false);
   };
   const canSave = f.description.trim().length > 0 && f.supplierId;
   return (
-    <Modal title="Log a gap" onClose={onClose} width={560}>
-      <div className="scan">
+    <Modal title="Log a gap" onClose={() => { if (!saving) onClose(); }} width={560}>
+      <fieldset disabled={saving} className="gap-inputs">
+      <div className="scan" ref={start} tabIndex={-1}>
         <div className="capture">
           <button type="button" className="btn soft" onClick={() => { getWorker().catch(() => {}); cameraRef.current.click(); }}><Icon d={IC.cam} /> Take photo</button>
           <button type="button" className="btn" onClick={() => { getWorker().catch(() => {}); uploadRef.current.click(); }}><Icon d={IC.image} /> Upload</button>
@@ -741,10 +756,12 @@ function GapForm({ onAddSupplier, suppliers, gaps = [], token, numAisles, numBay
           onClick={() => s("priority", level)}>{level === "high" ? "High" : "Normal"}</button>)}
       </div>
       <Field label="Notes (optional)"><textarea style={{ ...IS, resize: "vertical", minHeight: 54 }} rows={2} value={f.notes} onChange={e => s("notes", e.target.value)} /></Field>
-      <div className="form-actions">
+      </fieldset>
+      <div className="form-actions gap-save">
         {photoError && <p role="alert">Photo upload failed. Retry or remove the photo to save without it.</p>}
-        <button onClick={onClose} style={BS}>Cancel</button>
-        <button onClick={save} disabled={!canSave || saving} className="btn primary">{saving ? "Saving…" : "Save gap"}</button>
+        <button onClick={onClose} disabled={saving} className="link">Cancel</button>
+        <button onClick={() => save(true)} disabled={!canSave || saving} className="btn soft">Save &amp; next</button>
+        <button onClick={() => save()} disabled={!canSave || saving} className="btn primary">{saving ? "Saving…" : "Save gap"}</button>
       </div>
     </Modal>
   );
@@ -1526,6 +1543,7 @@ export default function ShelfAlert() {
   const [loadError, setLoadError] = useState(false);
   const [readyFor, setReadyFor] = useState(null);
   const request = useRef(0);
+  const loadedEmail = useRef(null);
   const [suppliers, setSuppliers] = useState([]);
   const [focusSupId, setFocusSupId] = useState(null);
   const [gaps, setGaps] = useState([]);
@@ -1573,7 +1591,7 @@ export default function ShelfAlert() {
         const { data, error } = await builder;
         if (error) throw error;
         return data || [];
-      } catch (e) { console.error(`${table} fetch error:`, e); failed = true; return []; }
+      } catch (e) { console.error(`${table} fetch error:`, e); failed = true; return null; }
     };
     try {
       const [rawGaps, rawSups, rawNotifs, rawSettings, rawCode, rawCredits, rawDepts, rawTheftItems, rawTheftIncidents, rawTheftLocations] = await Promise.all([
@@ -1590,18 +1608,23 @@ export default function ShelfAlert() {
       ]);
       if (id !== request.current) return;
       setLoadError(failed);
+      // Preserve the last known rows on a partial refresh, scoped to this account.
+      const first = loadedEmail.current !== email;
+      const apply = (rows, update, map) => {
+        if (rows || first) update(map ? (rows || []).map(map) : rows || []);
+      };
+      apply(rawGaps, setGaps, mapGap);
+      apply(rawSups, setSuppliers, mapSupplier);
+      apply(rawNotifs, setNotifs);
+      apply(rawCode, setCodeItems, mapCode);
+      apply(rawCredits, setCredits, mapCredit);
+      apply(rawDepts, setDepts, mapDept);
+      apply(rawTheftItems, setTheftItems, mapTheftItem);
+      apply(rawTheftIncidents, setTheftIncidents, mapTheftIncident);
+      apply(rawTheftLocations, setTheftLocations, mapTheftLocation);
+      if (rawSettings || first) setSettings(mapSettings(rawSettings?.[0] || {}));
+      loadedEmail.current = email;
       setReadyFor(email);
-      setGaps(rawGaps.map(mapGap));
-      setSuppliers(rawSups.map(mapSupplier));
-      setNotifs(rawNotifs);
-      setCodeItems(rawCode.map(mapCode));
-      setCredits(rawCredits.map(mapCredit));
-      setDepts(rawDepts.map(mapDept));
-      setTheftItems(rawTheftItems.map(mapTheftItem));
-      setTheftIncidents(rawTheftIncidents.map(mapTheftIncident));
-      setTheftLocations(rawTheftLocations.map(mapTheftLocation));
-      const rs = rawSettings[0];
-      if (rs || !failed) setSettings(mapSettings(rs || {}));
     } catch (e) {
       console.error("loadAll error:", e);
       if (id === request.current) setLoadError(true);
@@ -1630,6 +1653,7 @@ export default function ShelfAlert() {
         setSession(prev => ({ token: s.access_token, email: s.user.email, displayName: prev?.displayName || saved?.displayName || s.user.email.split("@")[0] }));
       } else {
         request.current++;
+        loadedEmail.current = null;
         setReadyFor(null);
         setShowGapForm(false); setShowCodeForm(false); setShowSupForm(false); setShowTheftForm(false);
         setRemoveSupplier(null); setEditSup(null); setResolveTarget(null);
@@ -1665,7 +1689,7 @@ export default function ShelfAlert() {
     if (res && Array.isArray(res) && res[0]) { setGaps(g => [mapGap(res[0]), ...g]); toast$("Gap logged"); }
     else if (res && res.id) { setGaps(g => [mapGap(res), ...g]); toast$("Gap logged"); }
     else { toast$("Couldn’t save the gap. Check your connection and retry.", "error"); return; }
-    setShowGapForm(false);
+    return true;
   };
 
   const handleResolve = (gapId, status) => {
@@ -1860,7 +1884,7 @@ export default function ShelfAlert() {
         theme={theme} toggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
         openCount={gaps.filter(isActive).length} alerts={alerts} actions={actions}>
         {loadError && <div className="notice danger" role="alert">
-          <span>Some store data couldn’t load. Counts may be incomplete.</span>
+          <span>Some store data couldn’t load. Counts may be incomplete or out of date.</span>
           <button className="btn" onClick={loadAll} disabled={dataLoading}>Retry</button>
         </div>}
         {view === "dashboard" && <Dashboard gaps={gaps} suppliers={suppliers} alerts={alerts}

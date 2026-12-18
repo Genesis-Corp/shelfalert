@@ -202,6 +202,13 @@ small { display:block; font-size:13px; color:var(--tm); line-height:1.4 }
 .form-actions p { color:var(--danger); width:100%; font-size:14px }
 .form-actions button,.modal-body > div:last-child > button { min-height:44px!important }
 .form-actions button:last-child { min-width:120px }
+.gap-inputs { border:0; min-width:0 }
+.gap-save button.link { margin-right:auto; color:var(--tm) }
+.form-actions.gap-save .btn { min-width:0; padding-inline:12px }
+@media(max-width:380px) {
+  .form-actions.gap-save { gap:6px }
+  .form-actions.gap-save .btn { font-size:13px; padding-inline:9px }
+}
 .scan { border:1px dashed var(--field); background:var(--ib); border-radius:12px; padding:14px; margin-bottom:16px }
 .capture { gap:9px; justify-content:space-between }
 .capture .btn { flex:1; padding-inline:8px }
